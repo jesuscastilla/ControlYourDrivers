@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ControlYourDrivers.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+
+    <ScrollViewer Padding="28,16,28,36">
+        <StackPanel Spacing="18" MaxWidth="980">
+            <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
+
+            <!-- Appearance & Live Windows Accent -->
+            <TextBlock x:Name="SecAppearance" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,6,0,0" />
+            <StackPanel Spacing="6">
+                <controls:SettingsCard x:Name="CardTheme">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE790;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="ThemeCombo" MinWidth="160" SelectionChanged="ThemeCombo_SelectionChanged">
+                        <ComboBoxItem Content="Sistema" Tag="System" />
+                        <ComboBoxItem Content="Claro" Tag="Light" />
+                        <ComboBoxItem Content="Oscuro" Tag="Dark" />
+                    </ComboBox>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard x:Name="CardAccent">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE2B1;" Foreground="{StaticResource LiveAccentBrush}" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Border Width="26" Height="26" CornerRadius="6" Background="{StaticResource LiveAccentLightBrush}" />
+                        <Border Width="26" Height="26" CornerRadius="6" Background="{StaticResource LiveAccentBrush}" />
+                        <Border Width="26" Height="26" CornerRadius="6" Background="{StaticResource LiveAccentDarkBrush}" />
+                        <TextBlock x:Name="AccentHexText" FontFamily="Cascadia Code, Consolas" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard x:Name="CardLanguage">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xF2B7;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="LangCombo" MinWidth="160" SelectionChanged="LangCombo_SelectionChanged">
+                        <ComboBoxItem Content="Español (ES)" Tag="es-ES" />
+                        <ComboBoxItem Content="English (US)" Tag="en-US" />
+                    </ComboBox>
+                </controls:SettingsCard>
+            </StackPanel>
+
+            <!-- SDIO & Custom Sources -->
+            <TextBlock x:Name="SecSources" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+            <Border Style="{StaticResource FluentCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="SdioTitle" FontWeight="SemiBold" />
+                    <TextBlock x:Name="SdioPathText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <ToggleSwitch x:Name="SdioAutoDownloadToggle" Header="Descargar índices de SDIO automáticamente al iniciar" Toggled="SdioAutoDownloadToggle_Toggled" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="SdioDownloadBtn" Style="{StaticResource AccentButtonStyle}" Click="SdioDownloadBtn_Click" />
+                        <Button x:Name="SdioBrowseBtn" Click="SdioBrowseBtn_Click" />
+                    </StackPanel>
+
+                    <MenuFlyoutSeparator Margin="0,4" />
+
+                    <TextBlock x:Name="LocalFoldersTitle" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="AddFolderBtn" Click="AddFolderBtn_Click" />
+                        <TextBlock x:Name="LocalFoldersSummary" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="JsonFeedsTitle" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="JsonUrlBox" Grid.Column="0" PlaceholderText="https://ejemplo.org/drivers-index.json" />
+                        <Button x:Name="AddJsonUrlBtn" Grid.Column="1" Click="AddJsonUrlBtn_Click" />
+                    </Grid>
+                    <TextBlock x:Name="JsonFeedsSummary" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Cache & Storage -->
+            <TextBlock x:Name="SecCache" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+            <StackPanel Spacing="6">
+                <controls:SettingsCard x:Name="CardDeleteTemp">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE74D;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="DeleteTempToggle" Toggled="CacheToggle_Toggled" />
+                </controls:SettingsCard>
+                <controls:SettingsCard x:Name="CardKeepOffline">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xEDA2;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="KeepOfflineToggle" Toggled="CacheToggle_Toggled" />
+                </controls:SettingsCard>
+                <controls:SettingsCard x:Name="CardClearCache">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE75C;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <Button x:Name="ClearCacheBtn" Click="ClearCacheBtn_Click" />
+                </controls:SettingsCard>
+            </StackPanel>
+
+            <!-- Reports & Diagnostics -->
+            <TextBlock x:Name="SecReports" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+            <Border Style="{StaticResource FluentCardStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="ExportHtmlBtn" Style="{StaticResource AccentButtonStyle}" Click="ExportHtmlBtn_Click" />
+                    <Button x:Name="ExportJsonBtn" Click="ExportJsonBtn_Click" />
+                    <Button x:Name="ExportTxtBtn" Click="ExportTxtBtn_Click" />
+                    <Button x:Name="ExportDiagBtn" Click="ExportDiagBtn_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- Updates & About GPLv3 -->
+            <TextBlock x:Name="SecUpdates" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+            <StackPanel Spacing="6">
+                <controls:SettingsCard x:Name="CardCheckUpdates">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE895;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <Button x:Name="CheckUpdatesBtn" Click="CheckUpdatesBtn_Click" />
+                </controls:SettingsCard>
+
+                <Border Style="{StaticResource FluentCardStyle}">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="AboutTitle" FontWeight="SemiBold" />
+                        <TextBlock x:Name="AboutBody" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        <TextBlock Text="ControlYourDrivers v1.0.0  •  GNU GPLv3" FontSize="12" Foreground="{StaticResource LiveAccentTextBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

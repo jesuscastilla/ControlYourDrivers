@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Company>ControlYourDrivers Contributors</Company>
+    <Authors>ControlYourDrivers Contributors</Authors>
+    <Product>ControlYourDrivers</Product>
+    <Description>Open-source Windows 10/11 driver updater with WinUI 3, live Windows accent color, multi-index scanning, and native x64/ARM64 support.</Description>
+    <Copyright>Copyright (C) 2026 ControlYourDrivers Contributors</Copyright>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <NeutralLanguage>es-ES</NeutralLanguage>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="AppTitle" xml:space="preserve"><value>ControlYourDrivers</value></data>
+  <data name="Nav_Dashboard" xml:space="preserve"><value>Dashboard / Scan</value></data>
+  <data name="Nav_Drivers" xml:space="preserve"><value>Drivers</value></data>
+  <data name="Nav_Apps" xml:space="preserve"><value>Programs &amp; UWP Apps</value></data>
+  <data name="Nav_Backup" xml:space="preserve"><value>Backup &amp; Clean</value></data>
+  <data name="Nav_History" xml:space="preserve"><value>History &amp; Ignored</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Dashboard_ScanNow" xml:space="preserve"><value>Scan system</value></data>
+  <data name="Dashboard_UpdateSelected" xml:space="preserve"><value>Update selected</value></data>
+  <data name="Dashboard_RestorePoint" xml:space="preserve"><value>Create restore point before installing</value></data>
+</root>

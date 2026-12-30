@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ControlYourDrivers.App.Views.BackupAndCleanPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="28,16,28,32">
+        <StackPanel Spacing="20" MaxWidth="1120">
+            <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" />
+            <InfoBar x:Name="StatusBar" IsOpen="False" IsClosable="True" />
+
+            <!-- Backups & Restore Point Card -->
+            <Border Style="{StaticResource FluentCardStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock x:Name="BackupHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="CreateRpBtn" Style="{StaticResource AccentButtonStyle}" Click="CreateRpBtn_Click" />
+                        <Button x:Name="ExportAllBtn" Click="ExportAllBtn_Click" />
+                        <Button x:Name="RestoreFolderBtn" Click="RestoreFolderBtn_Click" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="SavedListHeading" FontWeight="SemiBold" Margin="0,6,0,0" />
+                    <ListView x:Name="BackupsList" MaxHeight="220" SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Padding="6,4" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding DirectoryPath}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding SizeDisplay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Button Grid.Column="2" Content="Restaurar" Tag="{Binding DirectoryPath}" Click="RestoreItemBtn_Click" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
+            <!-- Windows Driver Store Cleaner Card -->
+            <Border Style="{StaticResource FluentCardStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock x:Name="CleanerHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="CleanerDesc" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="AnalyzeStoreBtn" Style="{StaticResource AccentButtonStyle}" Click="AnalyzeStoreBtn_Click" />
+                        <Button x:Name="DeleteOrphansBtn" IsEnabled="False" Click="DeleteOrphansBtn_Click" />
+                        <TextBlock x:Name="ReclaimableText" VerticalAlignment="Center" Foreground="{StaticResource LiveAccentTextBrush}" FontWeight="SemiBold" />
+                    </StackPanel>
+
+                    <ListView x:Name="StoreList" MaxHeight="340" SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Padding="6,4" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="95" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelectedForRemoval, Mode=TwoWay}" IsEnabled="{Binding CanRemove}" MinWidth="28" />
+                                    <TextBlock Grid.Column="1" Text="{Binding PublishedName}" FontFamily="Cascadia Code, Consolas" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TitleLine}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding OriginalInfName}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                    <Border Grid.Column="3" Style="{StaticResource AccentBadgeBorderStyle}" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="{StaticResource LiveAccentTextBrush}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="4" Text="{Binding SizeDisplay}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
