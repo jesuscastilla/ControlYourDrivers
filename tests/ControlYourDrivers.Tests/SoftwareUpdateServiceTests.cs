@@ -27,6 +27,10 @@ public sealed class SoftwareUpdateServiceTests
         var items = SoftwareUpdateService.ParseWingetUpgradeOutput(output);
         Assert.Equal(4, items.Count);
 
+        var windowsLineEndingItems = SoftwareUpdateService.ParseWingetUpgradeOutput(
+            output.Replace("\n", "\r\n", StringComparison.Ordinal));
+        Assert.Equal(items.Select(i => i.PackageId), windowsLineEndingItems.Select(i => i.PackageId));
+
         var dg = items.Single(i => i.PackageId == "Eassos.DiskGenius");
         Assert.True(dg.IsUnknownInstalledVersion);
         Assert.False(dg.IsSelectedForUpdate);

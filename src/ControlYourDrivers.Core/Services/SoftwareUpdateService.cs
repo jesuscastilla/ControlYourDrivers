@@ -350,8 +350,11 @@ public sealed partial class SoftwareUpdateService
         var lines = new List<string>(rawLines.Length);
         foreach (var rawLine in rawLines)
         {
-            var crIdx = rawLine.LastIndexOf('\r');
-            var clean = crIdx >= 0 ? rawLine[(crIdx + 1)..] : rawLine;
+            // Split('\n') leaves the CR from Windows line endings at the end of each line.
+            // Remove that terminator first, then discard any earlier spinner updates.
+            var withoutLineEnding = rawLine.TrimEnd('\r');
+            var crIdx = withoutLineEnding.LastIndexOf('\r');
+            var clean = crIdx >= 0 ? withoutLineEnding[(crIdx + 1)..] : withoutLineEnding;
             lines.Add(clean);
         }
 
