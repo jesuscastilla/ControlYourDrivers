@@ -25,6 +25,7 @@ public sealed class DriverCandidate
     public string? SdioInfSubpath { get; set; }
     public string? SilentInstallArgs { get; set; }
     public string? Notes { get; set; }
+    public bool IsManualBiosArchive { get; set; }
 
     public bool HasViableDownload =>
         !string.IsNullOrWhiteSpace(DownloadUrl) ||

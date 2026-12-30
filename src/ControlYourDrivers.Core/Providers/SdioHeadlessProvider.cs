@@ -53,11 +53,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
     {
         _store = store;
         _logger = logger;
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
-        _httpClient = httpClient ?? new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(3) };
+        _httpClient = httpClient ?? HttpDownloadHelper.CreateBrowserHttpClient(TimeSpan.FromMinutes(10), "https://www.glenn.delahoy.com/");
     }
 
     public string? FindSdioExecutable(AppSettings settings)
@@ -117,8 +113,10 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
     public async Task<(bool Succeeded, string Message, string? ExePath)> EnsureSdioEngineAsync(
         AppSettings settings,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
+        var reporter = new OperationProgressReporter(status, operationProgress);
         var existing = FindSdioExecutable(settings);
         if (existing is not null)
             return (true, $"Motor SDIO disponible en: {existing}", existing);
@@ -132,17 +130,24 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
         try
         {
-            status?.Report("Descargando motor oficial SDIO (GPLv3)...");
-            using (var resp = await _httpClient.GetAsync(settings.SdioDownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-            {
-                resp.EnsureSuccessStatusCode();
-                await using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                await resp.Content.CopyToAsync(fs, cancellationToken).ConfigureAwait(false);
-            }
+            reporter.ReportDeterminate("Descargando motor oficial SDIO (GPLv3)...", 2);
+            await HttpDownloadHelper.DownloadFileWithProgressAsync(
+                _httpClient,
+                settings.SdioDownloadUrl,
+                zipPath,
+                "motor SDIO",
+                (msg, pct) =>
+                {
+                    if (pct.HasValue)
+                        reporter.ReportDeterminate(msg, pct.Value * 0.80);
+                    else
+                        reporter.ReportIndeterminate(msg);
+                },
+                cancellationToken).ConfigureAwait(false);
 
             if (!string.IsNullOrWhiteSpace(settings.SdioExpectedSha256))
             {
-                status?.Report("Verificando integridad SHA-256 de SDIO...");
+                reporter.ReportDeterminate("Verificando integridad SHA-256 de SDIO...", 88);
                 var actualHash = ComputeSha256(zipPath);
                 if (!string.Equals(actualHash, settings.SdioExpectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
@@ -151,14 +156,17 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                 }
             }
 
-            status?.Report("Extrayendo motor SDIO...");
+            reporter.ReportDeterminate("Extrayendo motor SDIO...", 95);
             ZipFile.ExtractToDirectory(zipPath, targetDir, overwriteFiles: true);
             File.Delete(zipPath);
 
             var exe = FindSdioExecutable(settings);
-            return exe is not null
-                ? (true, $"Motor SDIO descargado y verificado (SHA-256 OK): {exe}", exe)
-                : (false, "SDIO se extrajo pero no se encontró el ejecutable SDIO_x64*.exe.", null);
+            if (exe is not null)
+            {
+                reporter.ReportDeterminate("Motor SDIO listo.", 100);
+                return (true, $"Motor SDIO descargado y verificado (SHA-256 OK): {exe}", exe);
+            }
+            return (false, "SDIO se extrajo pero no se encontró el ejecutable SDIO_x64*.exe.", null);
         }
         catch (Exception ex)
         {
@@ -176,15 +184,17 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
     public async Task<(bool Succeeded, int IndexCount, string Message)> EnsureEngineAndIndexesAsync(
         AppSettings settings,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
+        var reporter = new OperationProgressReporter(status, operationProgress);
         if (RuntimeInformation.OSArchitecture != Architecture.X64)
             return (false, 0, "SDIO omitido en Windows on ARM (los DriverPacks públicos son x64/NTAMD64).");
 
         await BootstrapLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var eng = await EnsureSdioEngineAsync(settings, status, cancellationToken).ConfigureAwait(false);
+            var eng = await EnsureSdioEngineAsync(settings, status, cancellationToken, operationProgress).ConfigureAwait(false);
             if (!eng.Succeeded || eng.ExePath is null)
                 return (false, 0, eng.Message);
 
@@ -195,7 +205,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             Directory.CreateDirectory(indexesDir);
             Directory.CreateDirectory(stubDriversDir);
 
-            status?.Report("Descargando catálogo maestro SDIO_Update.torrent...");
+            reporter.ReportDeterminate("Descargando catálogo maestro SDIO_Update.torrent...", 8);
             byte[] torrentBytes;
             try
             {
@@ -238,26 +248,65 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
             if (toDownload.Count > 0)
             {
-                status?.Report($"Descargando índices SDIO ({completed}/{binNames.Count})...");
-                using var gate = new SemaphoreSlim(8, 8);
+                reporter.ReportDeterminate($"Descargando índices SDIO ({completed}/{binNames.Count})...", 12.0 + 85.0 * completed / binNames.Count);
+                using var gate = new SemaphoreSlim(2, 2);
+                int[] retryDelaysMs = [700, 1800];
+
                 var tasks = toDownload.Select(async binName =>
                 {
                     await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                     try
                     {
                         var url = $"{webSeedBase}/indexes/SDIO/{Uri.EscapeDataString(binName)}";
-                        var bytes = await _httpClient.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false);
+                        byte[]? bytes = null;
 
-                        // Verify SDW magic bytes (0x53 0x44 0x57) so HTML 404 pages are never saved
-                        if (bytes.Length >= 16 && bytes[0] == 0x53 && bytes[1] == 0x44 && bytes[2] == 0x57)
+                        for (var attempt = 0; attempt < 3; attempt++)
                         {
-                            var binPath = Path.Combine(indexesDir, binName);
-                            await File.WriteAllBytesAsync(binPath, bytes, cancellationToken).ConfigureAwait(false);
-                            Interlocked.Increment(ref downloadedOk);
+                            try
+                            {
+                                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                                req.Headers.Referrer = new Uri("https://www.glenn.delahoy.com/");
+                                using var resp = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+
+                                if (resp.StatusCode is (HttpStatusCode)418 or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+                                {
+                                    if (attempt < retryDelaysMs.Length)
+                                    {
+                                        await Task.Delay(retryDelaysMs[attempt], cancellationToken).ConfigureAwait(false);
+                                        continue;
+                                    }
+                                }
+
+                                resp.EnsureSuccessStatusCode();
+                                bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                                break;
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (HttpRequestException ex) when (
+                                attempt < retryDelaysMs.Length &&
+                                (ex.StatusCode is (HttpStatusCode)418 or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or null))
+                            {
+                                await Task.Delay(retryDelaysMs[attempt], cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+
+                        if (bytes is not null)
+                        {
+                            // Verify SDW magic bytes (0x53 0x44 0x57) so HTML 404/challenge pages are never saved
+                            if (bytes.Length >= 16 && bytes[0] == 0x53 && bytes[1] == 0x44 && bytes[2] == 0x57)
+                            {
+                                var binPath = Path.Combine(indexesDir, binName);
+                                await File.WriteAllBytesAsync(binPath, bytes, cancellationToken).ConfigureAwait(false);
+                                Interlocked.Increment(ref downloadedOk);
+                            }
+                            else
+                            {
+                                _logger?.Warn("SDIO", $"Índice {binName} inválido o no es SDW (len={bytes.Length}).");
+                            }
                         }
                         else
                         {
-                            _logger?.Warn("SDIO", $"Índice {binName} inválido o no es SDW (len={bytes.Length}).");
+                            _logger?.Warn("SDIO", $"No se pudo descargar índice {binName} tras 3 intentos.");
                         }
                     }
                     catch (OperationCanceledException) { throw; }
@@ -268,8 +317,8 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                     finally
                     {
                         var done = Interlocked.Increment(ref completed);
-                        if (done % 5 == 0 || done == binNames.Count)
-                            status?.Report($"Descargando índices SDIO: {done}/{binNames.Count} ({binName})...");
+                        var pct = 12.0 + 85.0 * done / binNames.Count;
+                        reporter.ReportDeterminate($"Descargando índices SDIO: {done}/{binNames.Count} ({binName})...", pct);
                         gate.Release();
                     }
                 });
@@ -286,7 +335,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
             var finalCount = Directory.EnumerateFiles(indexesDir, "DP_*.bin").Count();
             var msg = $"Índices SDIO listos ({finalCount}/{binNames.Count} paquetes indexados).";
-            status?.Report(msg);
+            reporter.ReportDeterminate(msg, 100);
             _logger?.Info("SDIO", msg);
             return (finalCount > 0, finalCount, msg);
         }
@@ -430,8 +479,10 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         DriverCandidate candidate,
         AppSettings settings,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
+        var reporter = new OperationProgressReporter(status, operationProgress);
         if (string.IsNullOrWhiteSpace(candidate.SdioPackName))
             return (false, null, null, "El candidato SDIO no especifica nombre de paquete .7z.");
 
@@ -454,13 +505,25 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             var gotViaHttp = false;
             try
             {
-                status?.Report($"Descargando {packName} vía HTTPS WebSeed...");
-                using var resp = await _httpClient.GetAsync(webSeedUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                reporter.ReportIndeterminate($"Descargando {packName} vía HTTPS WebSeed...");
+                using var req = new HttpRequestMessage(HttpMethod.Get, webSeedUrl);
+                req.Headers.Referrer = new Uri("https://www.glenn.delahoy.com/");
+                using var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                 var mediaType = resp.Content.Headers.ContentType?.MediaType ?? string.Empty;
                 if (resp.IsSuccessStatusCode && !mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
                 {
-                    await using var fs = new FileStream(packPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                    await resp.Content.CopyToAsync(fs, cancellationToken).ConfigureAwait(false);
+                    await HttpDownloadHelper.CopyResponseToFileWithProgressAsync(
+                        resp,
+                        packPath,
+                        packName,
+                        (msg, pct) =>
+                        {
+                            if (pct.HasValue)
+                                reporter.ReportDeterminate(msg, pct.Value * 0.90);
+                            else
+                                reporter.ReportIndeterminate(msg);
+                        },
+                        cancellationToken).ConfigureAwait(false);
                     gotViaHttp = new FileInfo(packPath).Length > 65536;
                 }
             }
@@ -476,13 +539,13 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                 var torrentPath = Path.Combine(sdioDir, "SDIO_Update.torrent");
                 if (!File.Exists(torrentPath))
                 {
-                    var sync = await EnsureEngineAndIndexesAsync(settings, status, cancellationToken).ConfigureAwait(false);
+                    var sync = await EnsureEngineAndIndexesAsync(settings, status, cancellationToken, operationProgress).ConfigureAwait(false);
                     if (!sync.Succeeded)
                         return (false, null, null, sync.Message);
                 }
 
                 var mtResult = await DownloadSinglePackViaMonoTorrentAsync(
-                    torrentPath, packName, destRoot, status, cancellationToken).ConfigureAwait(false);
+                    torrentPath, packName, destRoot, status, operationProgress, cancellationToken).ConfigureAwait(false);
                 if (!mtResult.Succeeded || mtResult.FilePath is null)
                     return (false, null, null, mtResult.Message);
 
@@ -504,7 +567,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         args.Add($"-o{extractDir}");
         args.Add("-y");
 
-        status?.Report($"Extrayendo controlador desde {packName}...");
+        reporter.ReportDeterminate($"Extrayendo controlador desde {packName}...", 95);
         var extRes = await ProcessRunner.RunAsync(
             exePath,
             args,
@@ -514,6 +577,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         if (extRes.ExitCode != 0 && !Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
             return (false, null, packPath, $"Error extrayendo {packName} (código {extRes.ExitCode}).");
 
+        reporter.ReportDeterminate("Paquete SDIO descargado y extraído.", 100);
         return (true, extractDir, packPath, "Paquete SDIO descargado y extraído.");
     }
 
@@ -522,8 +586,10 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         string packName,
         string destinationRoot,
         IProgress<string>? status,
+        IProgress<OperationProgress>? operationProgress,
         CancellationToken cancellationToken)
     {
+        var reporter = new OperationProgressReporter(status, operationProgress);
         var torrent = await Torrent.LoadAsync(torrentPath).ConfigureAwait(false);
         var settingsBuilder = new EngineSettingsBuilder
         {
@@ -558,7 +624,10 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var speedMb = manager.Monitor.DownloadRate / (1024.0 * 1024.0);
-                status?.Report($"Descargando {packName} (P2P): {targetFile.BitField.PercentComplete:0.0}% — {speedMb:0.2} MB/s ({manager.Peers.Available} peers)");
+                var pct = targetFile.BitField.PercentComplete;
+                reporter.ReportDeterminate(
+                    $"Descargando {packName} (P2P): {pct:0.0}% — {speedMb:0.2} MB/s ({manager.Peers.Available} peers)",
+                    pct * 0.90);
                 await Task.Delay(750, cancellationToken).ConfigureAwait(false);
             }
 

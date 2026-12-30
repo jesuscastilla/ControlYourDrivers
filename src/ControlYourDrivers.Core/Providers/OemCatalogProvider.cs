@@ -27,6 +27,7 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
     public const string DellCatalogCabUrl = "https://downloads.dell.com/catalog/CatalogPC.cab";
     public const string HpCatalogCabUrl = "https://hpia.hpcloud.hp.com/downloads/sccmcatalog/HpCatalogForSms.latest.cab";
     public const string AsusDriversApiBase = "https://www.asus.com/support/api/product.asmx/GetPDDrivers";
+    public const string AsusBiosApiBase = "https://www.asus.com/support/api/product.asmx/GetPDBIOS";
 
     private readonly SettingsAndHistoryStore _store;
     private readonly HttpClient _httpClient;
@@ -45,11 +46,7 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
     {
         _store = store;
         _logger = logger;
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
-        _httpClient = httpClient ?? new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
+        _httpClient = httpClient ?? HttpDownloadHelper.CreateBrowserHttpClient(TimeSpan.FromSeconds(45));
     }
 
     public async Task<IReadOnlyList<DriverCandidateMatch>> SearchUpdatesAsync(
@@ -75,9 +72,19 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
             {
                 status?.Report($"Consultando soporte oficial ASUS ({modelKey})...");
                 var osId = systemInfo.IsWindows11 ? 52 : 45;
-                var url = $"{AsusDriversApiBase}?cpu=&osid={osId}&website=global&model={Uri.EscapeDataString(modelKey)}";
-                var json = await _httpClient.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
-                packages = ParseAsusDriversJson(json);
+                var driversUrl = $"{AsusDriversApiBase}?cpu=&osid={osId}&website=global&model={Uri.EscapeDataString(modelKey)}";
+                var biosUrl = $"{AsusBiosApiBase}?website=global&model={Uri.EscapeDataString(modelKey)}";
+
+                var driversTask = _httpClient.GetStringAsync(driversUrl, cancellationToken);
+                var biosTask = FetchAsusBiosJsonSafeAsync(biosUrl, cancellationToken);
+                await Task.WhenAll(driversTask, biosTask).ConfigureAwait(false);
+
+                var combined = ParseAsusDriversJson(driversTask.Result).ToList();
+                var biosJson = biosTask.Result;
+                if (!string.IsNullOrWhiteSpace(biosJson))
+                    combined.AddRange(ParseAsusBiosJson(biosJson));
+
+                packages = combined;
             }
             else if (mfg.Contains("LENOVO"))
             {
@@ -125,6 +132,20 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
 
             foreach (var dev in targetDevices.Take(3))
             {
+                var isManualBiosZip = false;
+                if (isBios)
+                {
+                    if (!BiosVersionComparer.IsBiosCandidateNewer(systemInfo.SmBiosVersion, dev, pkg.VersionRaw))
+                        continue;
+
+                    if (Uri.TryCreate(pkg.DownloadUrl, UriKind.Absolute, out var dlUri))
+                    {
+                        var dlExt = Path.GetExtension(dlUri.AbsolutePath);
+                        isManualBiosZip = dlExt.Equals(".zip", StringComparison.OrdinalIgnoreCase) ||
+                                          dlExt.Equals(".cap", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+
                 matches.Add(new DriverCandidateMatch(dev.InstanceId, new DriverCandidate
                 {
                     Source = DriverSourceKind.OemOfficial,
@@ -141,7 +162,10 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
                     EstimatedSizeBytes = pkg.SizeBytes,
                     TargetArchitectures = InferArchitectures(pkg.ArchitectureToken, systemInfo.OSArchitecture),
                     SilentInstallArgs = "/quiet /norestart",
-                    Notes = $"Paquete oficial de {pkg.Vendor} para {modelKey}."
+                    IsManualBiosArchive = isManualBiosZip,
+                    Notes = isManualBiosZip
+                        ? "Archivo oficial BIOS (.ZIP/.CAP) para actualizar desde UEFI EZ Flash."
+                        : $"Paquete oficial de {pkg.Vendor} para {modelKey}."
                 }));
             }
         }
@@ -214,6 +238,86 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
                     "ASUS",
                     archToken,
                     sha256));
+            }
+        }
+
+        return results;
+    }
+
+    private async Task<string?> FetchAsusBiosJsonSafeAsync(string biosUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _httpClient.GetStringAsync(biosUrl, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            _logger?.Warn("OEM", $"No se pudo consultar GetPDBIOS de ASUS: {ex.Message}");
+            return null;
+        }
+    }
+
+    public static IReadOnlyList<OemPackageEntry> ParseAsusBiosJson(string json)
+    {
+        var results = new List<OemPackageEntry>();
+        if (string.IsNullOrWhiteSpace(json))
+            return results;
+
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("Result", out var resultEl) ||
+            !resultEl.TryGetProperty("Obj", out var objArr) ||
+            objArr.ValueKind != JsonValueKind.Array)
+        {
+            return results;
+        }
+
+        foreach (var group in objArr.EnumerateArray())
+        {
+            var catName = group.TryGetProperty("Name", out var cn) ? cn.GetString()?.Trim() ?? string.Empty : string.Empty;
+            if (!catName.Equals("BIOS", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!group.TryGetProperty("Files", out var filesArr) || filesArr.ValueKind != JsonValueKind.Array)
+                continue;
+
+            foreach (var file in filesArr.EnumerateArray())
+            {
+                var isRelease = file.TryGetProperty("IsRelease", out var relEl) ? relEl.GetString() : "1";
+                if (isRelease == "0") continue;
+
+                var dlUrl = string.Empty;
+                if (file.TryGetProperty("DownloadUrl", out var urlObj) && urlObj.ValueKind == JsonValueKind.Object &&
+                    urlObj.TryGetProperty("Global", out var gEl))
+                {
+                    dlUrl = gEl.GetString()?.Trim() ?? string.Empty;
+                }
+                if (string.IsNullOrWhiteSpace(dlUrl)) continue;
+
+                var version = file.TryGetProperty("Version", out var vEl) ? vEl.GetString()?.Trim() ?? string.Empty : string.Empty;
+                var title = file.TryGetProperty("Title", out var tEl) ? tEl.GetString()?.Trim() ?? string.Empty : string.Empty;
+                if (string.IsNullOrWhiteSpace(title))
+                    title = string.IsNullOrWhiteSpace(version) ? "ASUS BIOS" : $"ASUS BIOS {version}";
+
+                var dateRaw = file.TryGetProperty("ReleaseDate", out var dEl) ? dEl.GetString() : null;
+                var sizeRaw = file.TryGetProperty("FileSize", out var sEl) ? sEl.GetString() : null;
+                var sha256 = file.TryGetProperty("sha256", out var shEl) ? shEl.GetString()?.Trim() : null;
+                if (string.IsNullOrWhiteSpace(sha256)) sha256 = null;
+
+                results.Add(new OemPackageEntry(
+                    "ASUS",
+                    title,
+                    version,
+                    DriverVersionComparer.ParseDriverDate(dateRaw),
+                    dlUrl,
+                    "BIOS",
+                    ParseSizeBytes(sizeRaw),
+                    "ASUS",
+                    "x64",
+                    sha256));
+
+                // Only surface the newest released BIOS entry
+                break;
             }
         }
 

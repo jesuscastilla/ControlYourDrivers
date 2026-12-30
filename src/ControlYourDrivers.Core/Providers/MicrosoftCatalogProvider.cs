@@ -47,6 +47,9 @@ public sealed partial class MicrosoftCatalogProvider : IDriverIndexProvider
     [GeneratedRegex(@"\b(\d+\.\d+\.\d+(?:\.\d+)?)\b")]
     private static partial Regex VersionInTextRegex();
 
+    [GeneratedRegex(@"\b(Extension|SoftwareComponent)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ExtensionOrSwComponentRegex();
+
     public MicrosoftCatalogProvider(HttpClient? httpClient = null, DiagnosticLogger? logger = null)
     {
         _logger = logger;
@@ -165,6 +168,9 @@ public sealed partial class MicrosoftCatalogProvider : IDriverIndexProvider
                         {
                             foreach (var device in entry.Devices)
                             {
+                                if (IsExtensionOrSwComponentMismatch(item, device))
+                                    continue;
+
                                 results.Add(new DriverCandidateMatch(device.InstanceId, new DriverCandidate
                                 {
                                     Source = DriverSourceKind.MicrosoftCatalog,
@@ -306,6 +312,26 @@ public sealed partial class MicrosoftCatalogProvider : IDriverIndexProvider
             .Select(m => m.Value.Replace("http://", "https://", StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    internal static bool IsExtensionOrSwComponentMismatch(CatalogSearchItem item, HardwareDevice device)
+    {
+        if (!ExtensionOrSwComponentRegex().IsMatch(item.Title))
+            return false;
+
+        if (string.Equals(device.DeviceClass, "Extension", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(device.DeviceClass, "SoftwareComponent", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (device.InstanceId.StartsWith("SWD\\", StringComparison.OrdinalIgnoreCase) ||
+            device.InstanceId.StartsWith("SWC\\", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     internal static bool IsCompatibleWithOsAndArch(CatalogSearchItem item, Architecture targetArch, bool isWindows11)

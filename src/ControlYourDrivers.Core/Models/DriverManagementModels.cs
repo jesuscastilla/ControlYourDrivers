@@ -57,6 +57,7 @@ public sealed class UpdateHistoryEntry
     public bool Succeeded { get; set; }
     public bool RebootRequired { get; set; }
     public int ExitCode { get; set; }
+    public bool IsRollback { get; set; }
     public string Message { get; set; } = string.Empty;
 }
 
@@ -82,6 +83,9 @@ public sealed class SystemInfoSummary
     public string SystemSku { get; set; } = string.Empty;
     public string BaseBoardManufacturer { get; set; } = string.Empty;
     public string BaseBoardProduct { get; set; } = string.Empty;
+    public string BiosManufacturer { get; set; } = string.Empty;
+    public string SmBiosVersion { get; set; } = string.Empty;
+    public DateOnly? BiosReleaseDate { get; set; }
 
     private static readonly string[] GenericPlaceholders =
     [

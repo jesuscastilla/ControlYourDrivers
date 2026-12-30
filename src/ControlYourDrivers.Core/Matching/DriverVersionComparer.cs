@@ -137,14 +137,7 @@ public static partial class DriverVersionComparer
         if (candVer is not null && instVer is not null)
         {
             var cmp = NormalizeFourPart(candVer).CompareTo(NormalizeFourPart(instVer));
-            if (cmp > 0) return true;
-            if (cmp < 0) return false;
-
-            // Equal version: compare dates if both present
-            if (candidate.DriverDate.HasValue && device.InstalledDate.HasValue)
-                return candidate.DriverDate.Value > device.InstalledDate.Value;
-
-            return false;
+            return cmp > 0;
         }
 
         if (candidate.DriverDate.HasValue && device.InstalledDate.HasValue)

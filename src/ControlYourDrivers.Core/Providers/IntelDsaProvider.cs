@@ -33,11 +33,7 @@ public sealed class IntelDsaProvider : IDriverIndexProvider
     public IntelDsaProvider(HttpClient? httpClient = null, DiagnosticLogger? logger = null)
     {
         _logger = logger;
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
-        _httpClient = httpClient ?? new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        _httpClient = httpClient ?? HttpDownloadHelper.CreateBrowserHttpClient(TimeSpan.FromSeconds(45), "https://www.intel.com/");
     }
 
     public async Task<IReadOnlyList<DriverCandidateMatch>> SearchUpdatesAsync(

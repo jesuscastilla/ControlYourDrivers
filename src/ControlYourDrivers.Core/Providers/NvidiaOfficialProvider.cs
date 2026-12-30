@@ -66,11 +66,7 @@ public sealed class NvidiaOfficialProvider : IDriverIndexProvider
     public NvidiaOfficialProvider(HttpClient? httpClient = null, DiagnosticLogger? logger = null)
     {
         _logger = logger;
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
-        _httpClient = httpClient ?? new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+        _httpClient = httpClient ?? HttpDownloadHelper.CreateBrowserHttpClient(TimeSpan.FromSeconds(45));
     }
 
     public async Task<IReadOnlyList<DriverCandidateMatch>> SearchUpdatesAsync(
