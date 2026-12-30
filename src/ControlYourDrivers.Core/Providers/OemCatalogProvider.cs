@@ -77,7 +77,7 @@ public sealed partial class OemCatalogProvider : IDriverIndexProvider
 
                 var driversTask = _httpClient.GetStringAsync(driversUrl, cancellationToken);
                 var biosTask = FetchAsusBiosJsonSafeAsync(biosUrl, cancellationToken);
-                await Task.WhenAll(driversTask, biosTask).ConfigureAwait(false);
+                await Task.WhenAll((Task)driversTask, biosTask).ConfigureAwait(false);
 
                 var combined = ParseAsusDriversJson(driversTask.Result).ToList();
                 var biosJson = biosTask.Result;

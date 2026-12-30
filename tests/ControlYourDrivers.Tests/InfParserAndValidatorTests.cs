@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ControlYourDrivers.Core.Matching;
+using ControlYourDrivers.Core.Services;
 using Xunit;
 
 namespace ControlYourDrivers.Tests;
@@ -68,5 +69,26 @@ public sealed class InfParserAndValidatorTests
         // ARM64 INF must pass on ARM64 and be blocked on X64
         Assert.True(InfParserAndValidator.ValidateForArchitecture(Arm64Inf, Architecture.Arm64).IsCompatible);
         Assert.False(InfParserAndValidator.ValidateForArchitecture(Arm64Inf, Architecture.X64).IsCompatible);
+    }
+
+    [Fact]
+    public void HasValidAuthenticodeCertificate_AcceptsSignedBinaryAndRejectsUnsignedOrMissingFile()
+    {
+        var signedRuntimeBinary = typeof(object).Assembly.Location;
+        Assert.True(DriverInstallerService.HasValidAuthenticodeCertificate(signedRuntimeBinary));
+
+        var tempUnsigned = Path.Combine(Path.GetTempPath(), $"cyd-unsigned-{Guid.NewGuid():N}.exe");
+        try
+        {
+            File.WriteAllBytes(tempUnsigned, [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00]);
+            Assert.False(DriverInstallerService.HasValidAuthenticodeCertificate(tempUnsigned));
+        }
+        finally
+        {
+            if (File.Exists(tempUnsigned))
+                File.Delete(tempUnsigned);
+        }
+
+        Assert.False(DriverInstallerService.HasValidAuthenticodeCertificate(tempUnsigned));
     }
 }

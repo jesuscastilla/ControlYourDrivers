@@ -1,8 +1,8 @@
 # ControlYourDrivers
 
-Aplicación de escritorio de código libre (**GNU GPLv3**) para **Windows 10 (1809+) y Windows 11** (`x64` y **Windows on ARM64**) construida con **C# / .NET 8 LTS / WinUI 3 (Unpackaged)** que actualiza controladores a la última versión usando el **color de acento de Windows en tiempo real** sobre superficies **Mica** (Win11) y **Desktop Acrylic** (Win10).
+Aplicación de escritorio de código libre (**GNU GPLv3**) para **Windows 10 (1809+) y Windows 11** (`x64` y **Windows on ARM64**) construida con **C# / .NET 11 / WinUI 3 (Unpackaged)** que actualiza controladores a la última versión usando el **color de acento de Windows en tiempo real** sobre superficies **Mica** (Win11) y **Desktop Acrylic** (Win10).
 
-> **English summary:** Free and open-source (**GPLv3**) Windows 10/11 (`x64` & `ARM64`) driver updater built with **WinUI 3 + .NET 8 LTS**, live Windows accent color theming (Mica / Desktop Acrylic), parallel 5-source driver index scanning, strict `NTAMD64`/`NTARM64` INF validation, automatic Restore Points, backups, native `DiRollbackDriver` rollback, Driver Store cleaner, zero telemetry, and zero background daemons.
+> **English summary:** Free and open-source (**GPLv3**) Windows 10/11 (`x64` & `ARM64`) driver updater built with **WinUI 3 + .NET 11**, live Windows accent color theming (Mica / Desktop Acrylic), parallel 5-source driver index scanning, strict `NTAMD64`/`NTARM64` INF validation, automatic Restore Points, backups, native `DiRollbackDriver` rollback, Driver Store cleaner, zero telemetry, and zero background daemons.
 
 ---
 
@@ -57,11 +57,11 @@ Valores admitidos para `architecture`: `"x64"`, `"arm64"`, `"any"`.
 
 ## Compilación / Build
 
-Requiere **.NET 8 SDK** en Windows 10/11:
+Requiere **.NET 11 SDK** en Windows 10/11:
 
 ```powershell
-# Pruebas unitarias (xUnit)
-dotnet test ControlYourDrivers.sln -c Release -p:Platform=x64
+# Pruebas unitarias (xUnit v3 / Microsoft.Testing.Platform)
+dotnet test --solution ControlYourDrivers.sln -c Release -p:Platform=x64
 
 # Publicación portable x64 (Windows App SDK embebido)
 dotnet publish src/ControlYourDrivers.App/ControlYourDrivers.App.csproj -c Release -r win-x64 -p:Platform=x64 -o artifacts/win-x64

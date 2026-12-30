@@ -27,14 +27,14 @@ public sealed partial class AppStateService : ObservableObject
     public LocalizationService Loc { get; }
     public AccentBackdropService Accent { get; }
 
-    [ObservableProperty] private AppSettings _settings;
-    [ObservableProperty] private ScanSummaryResult? _lastScanResult;
-    [ObservableProperty] private SoftwareScanResult? _lastSoftwareScan;
-    [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private string _statusMessage = string.Empty;
-    [ObservableProperty] private bool _rebootRecommended;
-    [ObservableProperty] private int _pendingUpdatesBadgeCount;
-    [ObservableProperty] private int _pendingAppUpdatesBadgeCount;
+    [ObservableProperty] public partial AppSettings Settings { get; set; } = null!;
+    [ObservableProperty] public partial ScanSummaryResult? LastScanResult { get; set; }
+    [ObservableProperty] public partial SoftwareScanResult? LastSoftwareScan { get; set; }
+    [ObservableProperty] public partial bool IsBusy { get; set; }
+    [ObservableProperty] public partial string StatusMessage { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool RebootRecommended { get; set; }
+    [ObservableProperty] public partial int PendingUpdatesBadgeCount { get; set; }
+    [ObservableProperty] public partial int PendingAppUpdatesBadgeCount { get; set; }
 
     public event EventHandler? ScanCompleted;
     public event EventHandler? SoftwareScanCompleted;
@@ -44,9 +44,9 @@ public sealed partial class AppStateService : ObservableObject
     {
         Logger = new DiagnosticLogger();
         Store = new SettingsAndHistoryStore();
-        _settings = Store.LoadSettings();
+        Settings = Store.LoadSettings();
 
-        Loc = new LocalizationService { CurrentLanguage = _settings.Language };
+        Loc = new LocalizationService { CurrentLanguage = Settings.Language };
         Accent = new AccentBackdropService();
 
         Enumerator = new PnpDeviceEnumerator(Logger);

@@ -17,3 +17,9 @@
 - **Tipo:** Vista / API
 - **Cambio:** Añadidos modelos `SoftwarePackageModels.cs` y servicio `SoftwareUpdateService.cs` (parser multilenguaje/multitabla de `winget upgrade` con soporte de `msstore`, `--include-unknown`, `--include-pinned` y destino explícito, inventario Store/UWP vía `Windows.Management.Deployment.PackageManager`, detección de utilidades compañeras de hardware y disparo de `UpdateScanMethod` en `MDM_EnterpriseModernAppManagement_AppManagement01`), integrada vista `AppsAndUwpPage` en `NavigationView` con `InfoBadge` de acento en vivo y traducciones ES/EN.
 - **Impacto:** `ControlYourDrivers.Core`, `ControlYourDrivers.App` y `ControlYourDrivers.Tests`.
+
+## [30-12-2026] — Actualización de toda la solución a .NET 11 (`net11.0-windows10.0.19041.0`)
+
+- **Tipo:** Dependencia / Configuración / Arquitectura
+- **Cambio:** Migrados `ControlYourDrivers.Core`, `ControlYourDrivers.App` y `ControlYourDrivers.Tests` de `net8.0-windows10.0.19041.0` a `net11.0-windows10.0.19041.0`, añadido `global.json` con runner `Microsoft.Testing.Platform`, actualizados `System.Management 11.0.1`, `xunit.v3 4.0.4`, `xunit.runner.visualstudio 4.0.2` y `Microsoft.NET.Test.Sdk 18.13.0`, reemplazada la verificación Authenticode obsoleta `X509Certificate.CreateFromSignedFile` (`SYSLIB0057`) por P/Invoke nativo `CryptQueryObject` (`crypt32.dll`), migradas las propiedades `[ObservableProperty]` de WinUI 3 a propiedades parciales C# compatibles con CsWinRT/AOT (`MVVMTK0045` / `CsWinRT1032`) y actualizado el workflow CI `.github/workflows/build-release.yml` a `.NET 11` (`11.0.x`).
+- **Impacto:** `ControlYourDrivers.Core`, `ControlYourDrivers.App`, `ControlYourDrivers.Tests`, `global.json`, `.github/workflows/build-release.yml` y `README.md`.

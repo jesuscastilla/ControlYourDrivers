@@ -198,7 +198,7 @@ public sealed partial class DriversPage : Page
         if (_selectedItem?.Device.BestCandidate is null) return;
         UpdateThisBtn.IsEnabled = false;
         var report = await App.State.InstallerService.InstallSelectedAsync(
-            [_selectedItem.Device],
+            new[] { _selectedItem.Device },
             App.State.Settings,
             new Progress<string>(msg => DispatcherQueue.TryEnqueue(() => ShowFeedback(msg, InfoBarSeverity.Informational))));
 

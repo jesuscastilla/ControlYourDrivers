@@ -26,14 +26,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8 SDK
+      - name: Setup .NET 11 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
 
       - name: Run xUnit tests (on x64 runner)
         if: matrix.arch == 'x64'
-        run: dotnet test ControlYourDrivers.sln -c Release -p:Platform=x64 --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test --solution ControlYourDrivers.sln -c Release -p:Platform=x64 --report-xunit-trx --report-xunit-trx-filename test-results.trx
 
       - name: Publish WinUI 3 Unpackaged (${{ matrix.rid }})
         run: >

@@ -10,21 +10,21 @@ namespace ControlYourDrivers.App.Views;
 public sealed partial class SoftwareUpdateRowModel : ObservableObject
 {
     public SoftwareUpdateItem Item { get; }
-    private readonly Action _selectionChanged;
+    private readonly Action? _selectionChanged;
 
     public SoftwareUpdateRowModel(SoftwareUpdateItem item, Action selectionChanged)
     {
         Item = item;
+        IsSelected = item.IsSelectedForUpdate;
         _selectionChanged = selectionChanged;
-        _isSelected = item.IsSelectedForUpdate;
     }
 
-    [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] public partial bool IsSelected { get; set; }
 
     partial void OnIsSelectedChanged(bool value)
     {
         Item.IsSelectedForUpdate = value;
-        _selectionChanged();
+        _selectionChanged?.Invoke();
     }
 
     public string Name => Item.Name;
@@ -240,7 +240,7 @@ public sealed partial class AppsAndUwpPage : Page
         if (_isBusy || sender is not Button btn || btn.Tag is not string pkgId) return;
         var row = _updateRows.FirstOrDefault(r => string.Equals(r.PackageId, pkgId, StringComparison.OrdinalIgnoreCase));
         if (row is null) return;
-        await RunUpgradeBatchAsync([row.Item]);
+        await RunUpgradeBatchAsync(new[] { row.Item });
     }
 
     private async Task RunUpgradeBatchAsync(IReadOnlyList<SoftwareUpdateItem> items)

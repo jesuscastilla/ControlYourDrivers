@@ -78,7 +78,7 @@ public sealed class SoftwareUpdateServiceTests
         Assert.False(string.IsNullOrWhiteSpace(winget));
 
         var service = new SoftwareUpdateService();
-        var apps = await service.EnumerateInstalledStoreUwpAppsAsync();
+        var apps = await service.EnumerateInstalledStoreUwpAppsAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(apps);
         Assert.NotEmpty(apps);
     }

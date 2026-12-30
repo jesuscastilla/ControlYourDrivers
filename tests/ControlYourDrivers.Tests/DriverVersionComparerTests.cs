@@ -28,13 +28,17 @@ public sealed class DriverVersionComparerTests
     }
 
     [Fact]
-    public void IsCandidateNewerThanInstalled_ReturnsTrueForMissingDriverOrNewerDate()
+    public void IsCandidateNewerThanInstalled_ReturnsTrueForMissingDriver()
     {
         var missing = new HardwareDevice { InstanceId = "PCI\\VEN_10DE&DEV_2684\\1", ConfigManagerErrorCode = 28 };
         var cand = new DriverCandidate { Source = DriverSourceKind.MicrosoftCatalog, VersionRaw = "1.0.0.1" };
         Assert.True(DriverVersionComparer.IsCandidateNewerThanInstalled(missing, cand));
+    }
 
-        var upToDateSameVerOldDate = new HardwareDevice
+    [Fact]
+    public void IsCandidateNewerThanInstalled_PrefersVersionOverDate()
+    {
+        var installed = new HardwareDevice
         {
             InstanceId = "PCI\\VEN_8086&DEV_7A4C\\1",
             InfName = "oem12.inf",
@@ -42,14 +46,44 @@ public sealed class DriverVersionComparerTests
             InstalledVersion = new Version(10, 1, 1, 5),
             InstalledDate = new DateOnly(2025, 1, 10)
         };
-        var newerDate = new DriverCandidate
+        var sameVersionNewerDate = new DriverCandidate
         {
             Source = DriverSourceKind.WindowsUpdate,
             VersionRaw = "10.1.1.5",
             ParsedVersion = new Version(10, 1, 1, 5),
             DriverDate = new DateOnly(2026, 3, 15)
         };
-        Assert.True(DriverVersionComparer.IsCandidateNewerThanInstalled(upToDateSameVerOldDate, newerDate));
+
+        Assert.False(DriverVersionComparer.IsCandidateNewerThanInstalled(installed, sameVersionNewerDate));
+
+        var higherVersionOlderDate = new DriverCandidate
+        {
+            Source = DriverSourceKind.WindowsUpdate,
+            VersionRaw = "10.1.1.6",
+            ParsedVersion = new Version(10, 1, 1, 6),
+            DriverDate = new DateOnly(2024, 3, 15)
+        };
+        Assert.True(DriverVersionComparer.IsCandidateNewerThanInstalled(installed, higherVersionOlderDate));
+    }
+
+    [Fact]
+    public void IsCandidateNewerThanInstalled_UsesDateWhenVersionsCannotBeCompared()
+    {
+        var installed = new HardwareDevice
+        {
+            InstanceId = "PCI\\VEN_8086&DEV_7A4C\\1",
+            InfName = "oem12.inf",
+            InstalledVersionRaw = "unknown",
+            InstalledDate = new DateOnly(2025, 1, 10)
+        };
+        var candidate = new DriverCandidate
+        {
+            Source = DriverSourceKind.WindowsUpdate,
+            VersionRaw = "unknown",
+            DriverDate = new DateOnly(2026, 3, 15)
+        };
+
+        Assert.True(DriverVersionComparer.IsCandidateNewerThanInstalled(installed, candidate));
     }
 
     [Fact]

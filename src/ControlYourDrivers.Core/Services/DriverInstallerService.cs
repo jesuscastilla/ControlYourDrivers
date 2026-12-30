@@ -360,16 +360,107 @@ public sealed class DriverInstallerService
         }
     }
 
-    private static bool HasValidAuthenticodeCertificate(string filePath)
+    private const int CertQueryObjectFile = 0x00000001;
+    private const int CertQueryContentFlagCert = 1 << 1;
+    private const int CertQueryContentFlagPkcs7Signed = 1 << 8;
+    private const int CertQueryContentFlagPkcs7SignedEmbed = 1 << 10;
+    private const int CertQueryContentFlagAllSignatures =
+        CertQueryContentFlagCert | CertQueryContentFlagPkcs7Signed | CertQueryContentFlagPkcs7SignedEmbed;
+    private const int CertQueryFormatFlagAll = (1 << 1) | (1 << 2) | (1 << 3);
+
+    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptQueryObject(
+        int dwObjectType,
+        [MarshalAs(UnmanagedType.LPWStr)] string pvObject,
+        int dwExpectedContentTypeFlags,
+        int dwExpectedFormatTypeFlags,
+        int dwFlags,
+        out int pdwMsgAndCertEncodingType,
+        out int pdwContentType,
+        out int pdwFormatType,
+        out IntPtr phCertStore,
+        out IntPtr phMsg,
+        out IntPtr ppvContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    private static extern IntPtr CertEnumCertificatesInStore(IntPtr hCertStore, IntPtr pPrevCertContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CertFreeCertificateContext(IntPtr pCertContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CertCloseStore(IntPtr hCertStore, int dwFlags);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptMsgClose(IntPtr hCryptMsg);
+
+    internal static bool HasValidAuthenticodeCertificate(string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return false;
+
+        IntPtr certStore = IntPtr.Zero;
+        IntPtr cryptMsg = IntPtr.Zero;
+        IntPtr context = IntPtr.Zero;
         try
         {
-            using var cert = X509Certificate.CreateFromSignedFile(filePath);
-            return cert is not null && !string.IsNullOrWhiteSpace(cert.Subject);
+            var ok = CryptQueryObject(
+                CertQueryObjectFile,
+                filePath,
+                CertQueryContentFlagAllSignatures,
+                CertQueryFormatFlagAll,
+                0,
+                out _,
+                out _,
+                out _,
+                out certStore,
+                out cryptMsg,
+                out context);
+
+            if (!ok)
+                return false;
+
+            if (context != IntPtr.Zero)
+            {
+                using var directCert = new X509Certificate2(context);
+                return !string.IsNullOrWhiteSpace(directCert.Subject);
+            }
+
+            if (certStore != IntPtr.Zero)
+            {
+                var certContext = CertEnumCertificatesInStore(certStore, IntPtr.Zero);
+                if (certContext != IntPtr.Zero)
+                {
+                    try
+                    {
+                        using var signerCert = new X509Certificate2(certContext);
+                        return !string.IsNullOrWhiteSpace(signerCert.Subject);
+                    }
+                    finally
+                    {
+                        CertFreeCertificateContext(certContext);
+                    }
+                }
+            }
+
+            return false;
         }
         catch
         {
             return false;
+        }
+        finally
+        {
+            if (context != IntPtr.Zero)
+                CertFreeCertificateContext(context);
+            if (cryptMsg != IntPtr.Zero)
+                CryptMsgClose(cryptMsg);
+            if (certStore != IntPtr.Zero)
+                CertCloseStore(certStore, 0);
         }
     }
 

@@ -12,12 +12,12 @@ public sealed partial class DeviceItemViewModel : ObservableObject
     public DeviceItemViewModel(HardwareDevice device)
     {
         Device = device;
-        _isSelected = device.IsSelectedForUpdate;
-        _selectedCandidate = device.BestCandidate;
+        IsSelected = device.IsSelectedForUpdate;
+        SelectedCandidate = device.BestCandidate;
     }
 
-    [ObservableProperty] private bool _isSelected;
-    [ObservableProperty] private DriverCandidate? _selectedCandidate;
+    [ObservableProperty] public partial bool IsSelected { get; set; }
+    [ObservableProperty] public partial DriverCandidate? SelectedCandidate { get; set; }
 
     partial void OnIsSelectedChanged(bool value) => Device.IsSelectedForUpdate = value;
 
@@ -65,18 +65,18 @@ public sealed partial class DashboardViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private AppStateService State => App.State;
 
-    [ObservableProperty] private string _systemTitle = "Analizando equipo...";
-    [ObservableProperty] private string _systemDetails = string.Empty;
-    [ObservableProperty] private string _statusText = string.Empty;
-    [ObservableProperty] private bool _isScanning;
-    [ObservableProperty] private bool _isInstalling;
-    [ObservableProperty] private int _updatesCount;
-    [ObservableProperty] private int _missingCount;
-    [ObservableProperty] private int _firmwareCount;
-    [ObservableProperty] private int _totalCount;
-    [ObservableProperty] private bool _hasScanResult;
-    [ObservableProperty] private bool _rebootRecommended;
-    [ObservableProperty] private int _selectedToUpdateCount;
+    [ObservableProperty] public partial string SystemTitle { get; set; } = "Analizando equipo...";
+    [ObservableProperty] public partial string SystemDetails { get; set; } = string.Empty;
+    [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool IsScanning { get; set; }
+    [ObservableProperty] public partial bool IsInstalling { get; set; }
+    [ObservableProperty] public partial int UpdatesCount { get; set; }
+    [ObservableProperty] public partial int MissingCount { get; set; }
+    [ObservableProperty] public partial int FirmwareCount { get; set; }
+    [ObservableProperty] public partial int TotalCount { get; set; }
+    [ObservableProperty] public partial bool HasScanResult { get; set; }
+    [ObservableProperty] public partial bool RebootRecommended { get; set; }
+    [ObservableProperty] public partial int SelectedToUpdateCount { get; set; }
 
     public bool EnableWindowsUpdate
     {

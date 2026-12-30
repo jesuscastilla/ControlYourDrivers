@@ -16,10 +16,10 @@ public sealed partial class AccentBackdropService : ObservableObject
     private Window? _window;
     private FrameworkElement? _rootElement;
 
-    [ObservableProperty] private string _currentAccentHex = "#0078D4";
-    [ObservableProperty] private string _currentAccentLightHex = "#60CDFF";
-    [ObservableProperty] private string _currentAccentDarkHex = "#005A9E";
-    [ObservableProperty] private string _backdropName = "Mica";
+    [ObservableProperty] public partial string CurrentAccentHex { get; set; } = "#0078D4";
+    [ObservableProperty] public partial string CurrentAccentLightHex { get; set; } = "#60CDFF";
+    [ObservableProperty] public partial string CurrentAccentDarkHex { get; set; } = "#005A9E";
+    [ObservableProperty] public partial string BackdropName { get; set; } = "Mica";
 
     public event EventHandler? AccentChanged;
 
