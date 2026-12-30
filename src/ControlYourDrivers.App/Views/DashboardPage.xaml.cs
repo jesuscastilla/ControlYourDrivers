@@ -16,6 +16,11 @@ public sealed partial class DashboardPage : Page
         InitializeComponent();
         Vm.PropertyChanged += OnVmPropertyChanged;
         App.State.Loc.LanguageChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyLabels);
+        App.State.ScanCompleted += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            Vm.RefreshCounters();
+            SyncUiFromVm();
+        });
         Loaded += async (_, _) =>
         {
             ApplyLabels();
@@ -78,6 +83,10 @@ public sealed partial class DashboardPage : Page
             ? $"{loc["Dash_UpdateSelected"]} ({Vm.SelectedToUpdateCount})"
             : loc["Dash_UpdateSelected"];
         CancelBtn.Visibility = Vm.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        HeroProgressPanel.Visibility = Vm.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        HeroProgressBar.IsIndeterminate = Vm.IsProgressIndeterminate;
+        HeroProgressBar.Value = Vm.ProgressValue;
+        HeroProgressPct.Text = Vm.ProgressPercentText;
         RebootBar.IsOpen = Vm.RebootRecommended;
     }
 

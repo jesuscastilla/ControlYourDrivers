@@ -64,6 +64,9 @@ public sealed partial class SettingsPage : Page
         CheckUpdatesBtn.Content = loc["Settings_CheckUpdates"];
         AboutTitle.Text = loc["Settings_About"];
         AboutBody.Text = loc["Settings_AboutBody"];
+        CreditsAuthorText.Text = loc["Settings_CreditsAuthor"];
+        DiploTechLinkLabel.Text = loc["Settings_VisitWebsite"];
+        GitHubLinkLabel.Text = loc["Settings_ViewGitHub"];
     }
 
     private void SyncFromSettings()
@@ -133,12 +136,32 @@ public sealed partial class SettingsPage : Page
     private async void SdioDownloadBtn_Click(object sender, RoutedEventArgs e)
     {
         SdioDownloadBtn.IsEnabled = false;
-        var res = await App.State.SdioProvider.EnsureEngineAndIndexesAsync(
-            App.State.Settings,
-            new Progress<string>(msg => DispatcherQueue.TryEnqueue(() => ShowStatus(msg, InfoBarSeverity.Informational))));
-        ShowStatus(res.Message, res.Succeeded ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-        SyncFromSettings();
-        SdioDownloadBtn.IsEnabled = true;
+        SdioSyncProgressBar.Visibility = Visibility.Visible;
+        SdioSyncProgressBar.IsIndeterminate = true;
+        SdioSyncProgressBar.Value = 0;
+
+        var opProgress = new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
+        {
+            SdioSyncProgressBar.IsIndeterminate = p.IsIndeterminate;
+            SdioSyncProgressBar.Value = p.Percent ?? 0;
+            ShowStatus(string.IsNullOrEmpty(p.PercentText) ? p.Message : $"{p.Message} ({p.PercentText})", InfoBarSeverity.Informational);
+        }));
+
+        try
+        {
+            var res = await App.State.SdioProvider.EnsureEngineAndIndexesAsync(
+                App.State.Settings,
+                null,
+                default,
+                opProgress);
+            ShowStatus(res.Message, res.Succeeded ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+            SyncFromSettings();
+        }
+        finally
+        {
+            SdioSyncProgressBar.Visibility = Visibility.Collapsed;
+            SdioDownloadBtn.IsEnabled = true;
+        }
     }
 
     private async void SdioBrowseBtn_Click(object sender, RoutedEventArgs e)

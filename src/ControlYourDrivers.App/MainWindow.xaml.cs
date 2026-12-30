@@ -83,6 +83,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void NavView_PaneOpening(NavigationView sender, object args) =>
+        PaneDiploTechLink.Visibility = Visibility.Visible;
+
+    private void NavView_PaneClosing(NavigationView sender, NavigationViewPaneClosingEventArgs args) =>
+        PaneDiploTechLink.Visibility = Visibility.Collapsed;
+
     private void NavigateToTag(string tag)
     {
         var pageType = tag switch

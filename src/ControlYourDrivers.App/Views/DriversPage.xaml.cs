@@ -70,7 +70,7 @@ public sealed partial class DriversPage : Page
             "updates" => _allItems.Where(i => i.Device.State == DriverUpdateState.UpdateAvailable ||
                                               (i.Device.State == DriverUpdateState.MissingOrProblem && i.HasCandidate)),
             "missing" => _allItems.Where(i => i.Device.State == DriverUpdateState.MissingOrProblem),
-            "firmware" => _allItems.Where(i => i.Device.IsFirmwareCapsule),
+            "firmware" => _allItems.Where(i => i.Device.State == DriverUpdateState.FirmwareUpdateAvailable && i.HasCandidate),
             _ => _allItems
         };
 
@@ -83,7 +83,39 @@ public sealed partial class DriversPage : Page
                 i.Device.HardwareIds.Any(h => h.Contains(query, StringComparison.OrdinalIgnoreCase)));
         }
 
-        DevicesList.ItemsSource = filtered.ToList();
+        var filteredList = filtered.ToList();
+        DevicesList.ItemsSource = filteredList;
+
+        if (filteredList.Count == 0 && App.State.LastScanResult is not null && string.IsNullOrEmpty(query))
+        {
+            var loc = App.State.Loc;
+            if (_activeFilter == "firmware")
+            {
+                var sysInfo = App.State.LastScanResult.SystemInfo;
+                var boardLabel = !string.IsNullOrWhiteSpace(sysInfo.SmBiosVersion)
+                    ? $"{sysInfo.EffectiveModel} — BIOS {sysInfo.SmBiosVersion}"
+                    : sysInfo.EffectiveModel;
+                ListEmptyBar.Severity = InfoBarSeverity.Success;
+                ListEmptyBar.Title = loc["Drivers_EmptyFirmwareTitle"];
+                ListEmptyBar.Message = string.Format(loc["Drivers_EmptyFirmwareBody"], boardLabel);
+                ListEmptyBar.IsOpen = true;
+            }
+            else if (_activeFilter == "updates")
+            {
+                ListEmptyBar.Severity = InfoBarSeverity.Success;
+                ListEmptyBar.Title = loc["Drivers_EmptyUpdatesTitle"];
+                ListEmptyBar.Message = loc["Drivers_EmptyUpdatesBody"];
+                ListEmptyBar.IsOpen = true;
+            }
+            else
+            {
+                ListEmptyBar.IsOpen = false;
+            }
+        }
+        else
+        {
+            ListEmptyBar.IsOpen = false;
+        }
     }
 
     private void FilterChip_Click(object sender, RoutedEventArgs e)
@@ -136,16 +168,41 @@ public sealed partial class DriversPage : Page
         InspectorBody.Visibility = Visibility.Visible;
         ActionStatusBar.IsOpen = false;
 
+        var loc = App.State.Loc;
         InspName.Text = d.FriendlyName;
         InspMeta.Text = $"{d.DeviceClass}  •  {d.Manufacturer}  •  {d.InfName}" + (d.IsSigned ? "  •  WHQL/Firmado" : string.Empty);
-        InspCurrentVer.Text = d.InstalledVersionDisplay;
+
+        var biosVer = App.State.LastScanResult?.SystemInfo.SmBiosVersion;
+        InspCurrentVer.Text = d.IsFirmwareCapsule && !string.IsNullOrWhiteSpace(biosVer) &&
+                              !d.InstalledVersionDisplay.Contains(biosVer, StringComparison.OrdinalIgnoreCase)
+            ? $"{d.InstalledVersionDisplay} (BIOS {biosVer})"
+            : d.InstalledVersionDisplay;
+
         InspCurrentDate.Text = d.InstalledDateDisplay;
         InspAvailVer.Text = _selectedItem.CandidateVersionDisplay;
         InspAvailDate.Text = _selectedItem.HasCandidate
             ? $"{_selectedItem.CandidateDateDisplay} ({_selectedItem.CandidateSourceLabel})"
             : "—";
 
-        FirmwareWarnBar.IsOpen = d.IsFirmwareCapsule;
+        if (d.IsFirmwareCapsule && _selectedItem.HasCandidate)
+        {
+            FirmwareWarnBar.Severity = InfoBarSeverity.Warning;
+            FirmwareWarnBar.Title = loc["Drivers_FirmwareWarnTitle"];
+            FirmwareWarnBar.Message = loc["Drivers_FirmwareWarnBody"];
+            FirmwareWarnBar.IsOpen = true;
+        }
+        else if (d.IsFirmwareCapsule && !_selectedItem.HasCandidate)
+        {
+            FirmwareWarnBar.Severity = InfoBarSeverity.Success;
+            FirmwareWarnBar.Title = loc["Drivers_FirmwareUpToDateTitle"];
+            FirmwareWarnBar.Message = loc["Drivers_FirmwareUpToDateBody"];
+            FirmwareWarnBar.IsOpen = true;
+        }
+        else
+        {
+            FirmwareWarnBar.IsOpen = false;
+        }
+
         GpuInfoBar.IsOpen = d.IsDedicatedGpu && !string.IsNullOrWhiteSpace(d.GpuVendorSupportUrl);
         UpdateThisBtn.IsEnabled = _selectedItem.HasCandidate;
         IgnoreVerBtn.IsEnabled = _selectedItem.HasCandidate;
@@ -197,16 +254,50 @@ public sealed partial class DriversPage : Page
     {
         if (_selectedItem?.Device.BestCandidate is null) return;
         UpdateThisBtn.IsEnabled = false;
-        var report = await App.State.InstallerService.InstallSelectedAsync(
-            new[] { _selectedItem.Device },
-            App.State.Settings,
-            new Progress<string>(msg => DispatcherQueue.TryEnqueue(() => ShowFeedback(msg, InfoBarSeverity.Informational))));
+        InspectorProgressPanel.Visibility = Visibility.Visible;
+        InspectorProgressBar.IsIndeterminate = false;
+        InspectorProgressBar.Value = 0;
+        InspectorProgressPct.Text = "0%";
 
-        if (report.RebootRequired) App.State.RebootRecommended = true;
-        var entry = report.Entries.FirstOrDefault();
-        ShowFeedback(entry?.Message ?? "Proceso finalizado.",
-            entry?.Succeeded == true ? InfoBarSeverity.Success : InfoBarSeverity.Error);
-        UpdateThisBtn.IsEnabled = true;
+        var opProgress = new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
+        {
+            InspectorProgressBar.IsIndeterminate = p.IsIndeterminate;
+            InspectorProgressBar.Value = p.Percent ?? 0;
+            InspectorProgressPct.Text = p.PercentText;
+            ShowFeedback(p.Message, InfoBarSeverity.Informational);
+        }));
+
+        try
+        {
+            var report = await App.State.InstallerService.InstallSelectedAsync(
+                new[] { _selectedItem.Device },
+                App.State.Settings,
+                null,
+                default,
+                opProgress);
+
+            if (report.RebootRequired) App.State.RebootRecommended = true;
+            var entry = report.Entries.FirstOrDefault();
+            var message = entry?.Message ?? "Proceso finalizado.";
+            var severity = entry?.Succeeded == true ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+
+            if (report.SucceededCount > 0)
+            {
+                App.State.ApplyInstallReport(report);
+                PageFeedbackBar.Message = message;
+                PageFeedbackBar.Severity = severity;
+                PageFeedbackBar.IsOpen = true;
+            }
+            else
+            {
+                ShowFeedback(message, severity);
+            }
+        }
+        finally
+        {
+            InspectorProgressPanel.Visibility = Visibility.Collapsed;
+            UpdateThisBtn.IsEnabled = _selectedItem?.HasCandidate == true;
+        }
     }
 
     private async void RollbackBtn_Click(object sender, RoutedEventArgs e)

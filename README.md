@@ -77,6 +77,10 @@ iscc /DArch=x64 installer/ControlYourDrivers.iss
 iscc /DArch=arm64 installer/ControlYourDrivers.iss
 ```
 
+## Autor y Créditos / Author & Credits
+
+Desarrollado por **Jesús Castilla** — [**DiploTech**](https://www.diplotech.es) (`https://www.diplotech.es`).
+
 ## Licencia / License
 
 Distribuido bajo licencia **GNU General Public License v3.0 (GPLv3)**. Ver [LICENSE](LICENSE).

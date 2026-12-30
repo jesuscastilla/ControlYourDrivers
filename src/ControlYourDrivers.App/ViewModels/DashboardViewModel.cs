@@ -70,6 +70,9 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsScanning { get; set; }
     [ObservableProperty] public partial bool IsInstalling { get; set; }
+    [ObservableProperty] public partial double ProgressValue { get; set; }
+    [ObservableProperty] public partial bool IsProgressIndeterminate { get; set; } = true;
+    [ObservableProperty] public partial string ProgressPercentText { get; set; } = string.Empty;
     [ObservableProperty] public partial int UpdatesCount { get; set; }
     [ObservableProperty] public partial int MissingCount { get; set; }
     [ObservableProperty] public partial int FirmwareCount { get; set; }
@@ -130,6 +133,15 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     private bool _bootstrapStarted;
 
+    private IProgress<OperationProgress> CreateOperationProgress() =>
+        new Progress<OperationProgress>(p =>
+        {
+            StatusText = p.Message;
+            IsProgressIndeterminate = p.IsIndeterminate;
+            ProgressValue = p.Percent ?? 0;
+            ProgressPercentText = p.PercentText;
+        });
+
     public async Task InitializeAsync()
     {
         try
@@ -150,12 +162,15 @@ public sealed partial class DashboardViewModel : ObservableObject
                 _bootstrapStarted = true;
                 _cts = new CancellationTokenSource();
                 IsScanning = true;
+                IsProgressIndeterminate = true;
+                ProgressValue = 0;
+                ProgressPercentText = string.Empty;
                 OnPropertyChanged(nameof(IsBusy));
                 StatusText = "Primera ejecución: descargando índices SDIO (~110 DriverPacks)...";
                 try
                 {
-                    var progress = new Progress<string>(msg => StatusText = msg);
-                    var res = await State.EnsureFirstRunSdioBootstrapAsync(progress, _cts.Token);
+                    var opProgress = CreateOperationProgress();
+                    var res = await State.EnsureFirstRunSdioBootstrapAsync(null, _cts.Token, opProgress);
                     StatusText = res.Message;
                 }
                 catch (OperationCanceledException)
@@ -200,12 +215,15 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (IsBusy) return;
         _cts = new CancellationTokenSource();
         IsScanning = true;
+        IsProgressIndeterminate = true;
+        ProgressValue = 0;
+        ProgressPercentText = string.Empty;
         OnPropertyChanged(nameof(IsBusy));
-        var progress = new Progress<string>(msg => StatusText = msg);
+        var opProgress = CreateOperationProgress();
 
         try
         {
-            var result = await State.Orchestrator.ScanSystemAsync(State.Settings, progress, _cts.Token);
+            var result = await State.Orchestrator.ScanSystemAsync(State.Settings, null, _cts.Token, opProgress);
             State.NotifyScanCompleted(result);
             RefreshCounters();
         }
@@ -244,17 +262,22 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         _cts = new CancellationTokenSource();
         IsInstalling = true;
+        IsProgressIndeterminate = false;
+        ProgressValue = 0;
+        ProgressPercentText = "0%";
         OnPropertyChanged(nameof(IsBusy));
-        var progress = new Progress<string>(msg => StatusText = msg);
+        var opProgress = CreateOperationProgress();
 
         try
         {
-            var report = await State.InstallerService.InstallSelectedAsync(selected, State.Settings, progress, _cts.Token);
+            var report = await State.InstallerService.InstallSelectedAsync(selected, State.Settings, null, _cts.Token, opProgress);
             if (report.RebootRequired)
             {
                 State.RebootRecommended = true;
                 RebootRecommended = true;
             }
+            State.ApplyInstallReport(report);
+            RefreshCounters();
             StatusText = $"Completado: {report.SucceededCount} instalados, {report.FailedCount} errores." +
                          (State.Settings.CreateRestorePointBeforeInstall && !report.RestorePointCreated ? $" (Aviso RP: {report.RestorePointMessage})" : string.Empty);
         }

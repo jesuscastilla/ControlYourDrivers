@@ -188,6 +188,15 @@ public sealed partial class AppsAndUwpPage : Page
             : App.State.Loc["Apps_UpdateSelected"];
     }
 
+    private IProgress<OperationProgress> CreateAppsOperationProgress() =>
+        new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
+        {
+            StatusText.Text = p.Message;
+            AppsProgressBar.IsIndeterminate = p.IsIndeterminate;
+            AppsProgressBar.Value = p.Percent ?? 0;
+            AppsProgressPct.Text = p.PercentText;
+        }));
+
     private void SetBusy(bool busy)
     {
         _isBusy = busy;
@@ -197,6 +206,13 @@ public sealed partial class AppsAndUwpPage : Page
         ScanIcon.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         ScanBtnLabel.Text = busy ? App.State.Loc["Apps_Scanning"] : App.State.Loc["Apps_ScanBtn"];
         CancelBtn.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        AppsProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (busy)
+        {
+            AppsProgressBar.IsIndeterminate = true;
+            AppsProgressBar.Value = 0;
+            AppsProgressPct.Text = string.Empty;
+        }
         RefreshSelectedCounter();
     }
 
@@ -207,8 +223,8 @@ public sealed partial class AppsAndUwpPage : Page
         SetBusy(true);
         try
         {
-            var progress = new Progress<string>(msg => DispatcherQueue.TryEnqueue(() => StatusText.Text = msg));
-            var res = await App.State.SoftwareService.ScanSoftwareAsync(App.State.Settings, progress, _cts.Token);
+            var opProgress = CreateAppsOperationProgress();
+            var res = await App.State.SoftwareService.ScanSoftwareAsync(App.State.Settings, null, _cts.Token, opProgress);
             App.State.NotifySoftwareScanCompleted(res);
             LoadFromState();
         }
@@ -249,13 +265,13 @@ public sealed partial class AppsAndUwpPage : Page
         SetBusy(true);
         try
         {
-            var progress = new Progress<string>(msg => DispatcherQueue.TryEnqueue(() => StatusText.Text = msg));
-            var res = await App.State.SoftwareService.UpgradeSelectedPackagesAsync(items, progress, _cts.Token);
+            var opProgress = CreateAppsOperationProgress();
+            var res = await App.State.SoftwareService.UpgradeSelectedPackagesAsync(items, null, _cts.Token, opProgress);
             ShowFeedback(
                 $"Completado: {res.SucceededCount} actualizados, {res.FailedCount} errores. {string.Join(" | ", res.Details.Take(4))}",
                 res.FailedCount == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
 
-            var refreshed = await App.State.SoftwareService.ScanSoftwareAsync(App.State.Settings, progress, _cts.Token);
+            var refreshed = await App.State.SoftwareService.ScanSoftwareAsync(App.State.Settings, null, _cts.Token, opProgress);
             App.State.NotifySoftwareScanCompleted(refreshed);
             LoadFromState();
         }

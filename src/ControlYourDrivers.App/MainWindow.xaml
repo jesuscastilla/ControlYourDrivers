@@ -49,7 +49,9 @@
                         PaneDisplayMode="Left"
                         OpenPaneLength="240"
                         CompactPaneLength="48"
-                        SelectionChanged="NavView_SelectionChanged">
+                        SelectionChanged="NavView_SelectionChanged"
+                        PaneOpening="NavView_PaneOpening"
+                        PaneClosing="NavView_PaneClosing">
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="NavDashboard" Tag="dashboard" IsSelected="True">
                     <NavigationViewItem.Icon>
@@ -99,6 +101,22 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
+
+            <NavigationView.PaneFooter>
+                <HyperlinkButton x:Name="PaneDiploTechLink"
+                                 NavigateUri="https://www.diplotech.es"
+                                 HorizontalAlignment="Left"
+                                 Margin="12,0,12,4"
+                                 Padding="8,4">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE774;" FontSize="12" Foreground="{StaticResource LiveAccentTextBrush}" />
+                        <TextBlock Text="DiploTech — diplotech.es"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource LiveAccentTextBrush}" />
+                    </StackPanel>
+                </HyperlinkButton>
+            </NavigationView.PaneFooter>
 
             <Frame x:Name="ContentFrame" Padding="0" />
         </NavigationView>

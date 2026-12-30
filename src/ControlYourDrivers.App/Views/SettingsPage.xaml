@@ -58,6 +58,13 @@
                         <Button x:Name="SdioDownloadBtn" Style="{StaticResource AccentButtonStyle}" Click="SdioDownloadBtn_Click" />
                         <Button x:Name="SdioBrowseBtn" Click="SdioBrowseBtn_Click" />
                     </StackPanel>
+                    <ProgressBar x:Name="SdioSyncProgressBar"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Height="6"
+                                 CornerRadius="3"
+                                 Foreground="{StaticResource LiveAccentBrush}"
+                                 Visibility="Collapsed" />
 
                     <MenuFlyoutSeparator Margin="0,4" />
 
@@ -125,10 +132,29 @@
                 </controls:SettingsCard>
 
                 <Border Style="{StaticResource FluentCardStyle}">
-                    <StackPanel Spacing="4">
+                    <StackPanel Spacing="6">
                         <TextBlock x:Name="AboutTitle" FontWeight="SemiBold" />
                         <TextBlock x:Name="AboutBody" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                         <TextBlock Text="ControlYourDrivers v1.0.0  •  GNU GPLv3" FontSize="12" Foreground="{StaticResource LiveAccentTextBrush}" />
+                        <TextBlock x:Name="CreditsAuthorText" FontWeight="SemiBold" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                            <HyperlinkButton x:Name="DiploTechLinkBtn"
+                                             NavigateUri="https://www.diplotech.es"
+                                             Padding="10,6">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE774;" FontSize="14" Foreground="{StaticResource LiveAccentTextBrush}" />
+                                    <TextBlock x:Name="DiploTechLinkLabel" FontWeight="SemiBold" Foreground="{StaticResource LiveAccentTextBrush}" />
+                                </StackPanel>
+                            </HyperlinkButton>
+                            <HyperlinkButton x:Name="GitHubLinkBtn"
+                                             NavigateUri="https://github.com/jesuscastilla/ControlYourDrivers"
+                                             Padding="10,6">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE943;" FontSize="14" />
+                                    <TextBlock x:Name="GitHubLinkLabel" />
+                                </StackPanel>
+                            </HyperlinkButton>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </StackPanel>

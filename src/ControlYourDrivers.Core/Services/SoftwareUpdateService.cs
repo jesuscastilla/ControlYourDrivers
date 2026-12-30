@@ -68,10 +68,12 @@ public sealed partial class SoftwareUpdateService
     public async Task<SoftwareScanResult> ScanSoftwareAsync(
         AppSettings settings,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
         var sw = Stopwatch.StartNew();
-        status?.Report("Analizando programas Win32 (WinGet) y aplicaciones UWP (Microsoft Store)...");
+        var reporter = new OperationProgressReporter(status, operationProgress);
+        reporter.ReportDeterminate("Analizando programas Win32 (WinGet) y aplicaciones UWP (Microsoft Store)...", 10);
 
         var wingetExe = ResolveWingetExecutable();
         var wingetAvailable = false;
@@ -112,7 +114,7 @@ public sealed partial class SoftwareUpdateService
 
             try
             {
-                status?.Report($"Consultando WinGet {wingetVersion}...");
+                reporter.ReportDeterminate($"Consultando WinGet {wingetVersion}...", 35);
                 var upgRes = await ProcessRunner.RunAsync(
                     wingetExe,
                     args,
@@ -129,6 +131,7 @@ public sealed partial class SoftwareUpdateService
             }
         }
 
+        reporter.ReportDeterminate("Enumerando aplicaciones UWP y Microsoft Store...", 85);
         var uwpApps = await uwpTask.ConfigureAwait(false);
         sw.Stop();
 
@@ -136,7 +139,7 @@ public sealed partial class SoftwareUpdateService
             ? $"Análisis completado en {sw.Elapsed.TotalSeconds:0.1} s — {upgrades.Count} actualizaciones y {uwpApps.Count} apps UWP/Store."
             : $"WinGet no detectado; {uwpApps.Count} apps UWP/Store inventariadas.";
 
-        status?.Report(msg);
+        reporter.ReportDeterminate(msg, 100);
         return new SoftwareScanResult
         {
             UpgradablePackages = upgrades,
@@ -151,8 +154,10 @@ public sealed partial class SoftwareUpdateService
     public async Task<SoftwareUpgradeBatchResult> UpgradeSelectedPackagesAsync(
         IReadOnlyList<SoftwareUpdateItem> selected,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
+        var reporter = new OperationProgressReporter(status, operationProgress);
         var wingetExe = ResolveWingetExecutable();
         var succeeded = 0;
         var failed = 0;
@@ -162,7 +167,8 @@ public sealed partial class SoftwareUpdateService
         {
             cancellationToken.ThrowIfCancellationRequested();
             var item = selected[i];
-            status?.Report($"[{i + 1}/{selected.Count}] Actualizando {item.Name} ({item.AvailableVersion})...");
+            var startPct = Math.Max(4.0, i * 100.0 / Math.Max(1, selected.Count));
+            reporter.ReportDeterminate($"[{i + 1}/{selected.Count}] Actualizando {item.Name} ({item.AvailableVersion})...", startPct);
 
             var args = new List<string>
             {
@@ -218,9 +224,12 @@ public sealed partial class SoftwareUpdateService
                 details.Add($"ERR: {item.Name} ({ex.Message})");
                 _logger?.Error("Apps", $"Excepción actualizando {item.PackageId}", ex);
             }
+
+            var endPct = (i + 1) * 100.0 / Math.Max(1, selected.Count);
+            reporter.ReportDeterminate($"[{i + 1}/{selected.Count}] {item.Name} procesado.", endPct);
         }
 
-        status?.Report($"Actualización de programas finalizada: {succeeded} correctos, {failed} errores.");
+        reporter.ReportDeterminate($"Actualización de programas finalizada: {succeeded} correctos, {failed} errores.", 100);
         return new SoftwareUpgradeBatchResult(succeeded, failed, details);
     }
 

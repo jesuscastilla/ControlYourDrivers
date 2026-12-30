@@ -38,11 +38,13 @@ public sealed class DriverUpdateOrchestrator
     public async Task<ScanSummaryResult> ScanSystemAsync(
         AppSettings settings,
         IProgress<string>? status = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var reporter = new OperationProgressReporter(status, operationProgress);
 
-        status?.Report("Analizando hardware y dispositivos Plug-and-Play...");
+        reporter.ReportDeterminate("Analizando hardware y dispositivos Plug-and-Play...", 6);
         var sysInfoTask = _enumerator.GetSystemInfoAsync(cancellationToken);
         var devicesTask = _enumerator.EnumerateDevicesAsync(cancellationToken);
         await Task.WhenAll(sysInfoTask, devicesTask).ConfigureAwait(false);
@@ -50,14 +52,25 @@ public sealed class DriverUpdateOrchestrator
         var sysInfo = sysInfoTask.Result;
         var devices = devicesTask.Result.ToList();
         var ignoredRules = _store.LoadIgnoredRules();
+        var history = _store.LoadHistory();
 
-        status?.Report($"Consultando {_providers.Count} motores de índices en paralelo ({sysInfo.ArchitectureDisplay})...");
+        double currentPct = 15.0;
+        var completedProviders = 0;
+        var totalProviders = Math.Max(1, _providers.Count);
+
+        reporter.ReportDeterminate($"Consultando {_providers.Count} motores de índices en paralelo ({sysInfo.ArchitectureDisplay})...", currentPct);
+
+        var providerProgress = new CallbackProgress<string>(msg =>
+        {
+            status?.Report(msg);
+            operationProgress?.Report(OperationProgress.Determinate(msg, Volatile.Read(ref currentPct)));
+        });
 
         var providerTasks = _providers.Select(async provider =>
         {
             try
             {
-                return await provider.SearchUpdatesAsync(devices, sysInfo, settings, status, cancellationToken)
+                return await provider.SearchUpdatesAsync(devices, sysInfo, settings, providerProgress, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) { throw; }
@@ -66,9 +79,17 @@ public sealed class DriverUpdateOrchestrator
                 _logger?.Error("Orchestrator", $"Fallo en proveedor {provider.DisplayName}", ex);
                 return Array.Empty<DriverCandidateMatch>();
             }
+            finally
+            {
+                var done = Interlocked.Increment(ref completedProviders);
+                var nextPct = 15.0 + (78.0 * done / totalProviders);
+                Volatile.Write(ref currentPct, nextPct);
+                reporter.ReportDeterminate($"Motor completado ({done}/{totalProviders}): {provider.DisplayName}", nextPct);
+            }
         });
 
         var allProviderMatches = await Task.WhenAll(providerTasks).ConfigureAwait(false);
+        reporter.ReportDeterminate("Clasificando dispositivos y comparando versiones...", 95);
         var byDevice = allProviderMatches
             .SelectMany(m => m)
             .GroupBy(m => m.DeviceInstanceId, StringComparer.OrdinalIgnoreCase)
@@ -91,6 +112,7 @@ public sealed class DriverUpdateOrchestrator
                     .Where(c => c.HasViableDownload)
                     .Where(c => !IsCandidateVersionIgnored(dev, c, ignoredRules))
                     .Where(c => DriverVersionComparer.IsCandidateNewerThanInstalled(dev, c))
+                    .Where(c => !IsCandidateAlreadyInstalled(dev, c, history))
                     .ToList();
 
                 eligible.Sort((a, b) => DriverVersionComparer.CompareCandidates(b, a));
@@ -147,8 +169,73 @@ public sealed class DriverUpdateOrchestrator
             Duration = sw.Elapsed
         };
 
-        status?.Report($"Escaneo completado en {sw.Elapsed.TotalSeconds:0.1} s — {summary.UpdatesAvailableCount} actualizaciones listas.");
+        reporter.ReportDeterminate($"Escaneo completado en {sw.Elapsed.TotalSeconds:0.1} s — {summary.UpdatesAvailableCount} actualizaciones listas.", 100);
         return summary;
+    }
+
+    internal static bool IsCandidateAlreadyInstalled(
+        HardwareDevice device,
+        DriverCandidate candidate,
+        IReadOnlyList<UpdateHistoryEntry> history)
+    {
+        if (history.Count == 0)
+            return false;
+
+        var deviceEntries = history
+            .Where(e => string.Equals(e.DeviceInstanceId, device.InstanceId, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(e => e.Timestamp)
+            .ToList();
+
+        if (deviceEntries.Count == 0)
+            return false;
+
+        var lastRollbackTime = deviceEntries
+            .FirstOrDefault(e => e.IsRollback && e.Succeeded)
+            ?.Timestamp;
+
+        foreach (var entry in deviceEntries)
+        {
+            if (!entry.Succeeded || entry.IsRollback)
+                continue;
+
+            if (lastRollbackTime.HasValue && entry.Timestamp <= lastRollbackTime.Value)
+                continue;
+
+            var candidateMatchesOrOlder = string.Equals(entry.NewVersion, candidate.VersionDisplay, StringComparison.OrdinalIgnoreCase);
+            if (!candidateMatchesOrOlder && candidate.ParsedVersion is not null)
+            {
+                var historyNewVer = DriverVersionComparer.ParseVersion(entry.NewVersion);
+                if (historyNewVer is not null &&
+                    DriverVersionComparer.NormalizeFourPart(candidate.ParsedVersion) <= DriverVersionComparer.NormalizeFourPart(historyNewVer))
+                {
+                    candidateMatchesOrOlder = true;
+                }
+            }
+
+            if (!candidateMatchesOrOlder)
+                continue;
+
+            var notRolledBack = string.Equals(device.InstalledVersionDisplay, entry.PreviousVersion, StringComparison.OrdinalIgnoreCase);
+            if (!notRolledBack && device.InstalledVersion is not null)
+            {
+                var prevVer = DriverVersionComparer.ParseVersion(entry.PreviousVersion);
+                if (prevVer is not null &&
+                    DriverVersionComparer.NormalizeFourPart(device.InstalledVersion) >= DriverVersionComparer.NormalizeFourPart(prevVer))
+                {
+                    notRolledBack = true;
+                }
+            }
+
+            if (notRolledBack)
+                return true;
+        }
+
+        return false;
+    }
+
+    private sealed class CallbackProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 
     private static bool IsDeviceIgnored(HardwareDevice device, IReadOnlyList<IgnoredDriverRule> rules) =>

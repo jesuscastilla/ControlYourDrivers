@@ -150,24 +150,30 @@ public sealed partial class MicrosoftCatalogProvider : IDriverIndexProvider
                 var isExact = true;
 
                 var filtered = await QueryCatalogAsync(hwId).ConfigureAwait(false);
-                if (filtered.Count == 0 && !string.IsNullOrWhiteSpace(entry.FallbackBaseKey))
+                var allowFallback = !string.IsNullOrWhiteSpace(entry.FallbackBaseKey) &&
+                                    entry.Devices.Any(d => d.HasProblemOrMissingDriver || !hwId.Contains("SUBSYS_", StringComparison.OrdinalIgnoreCase));
+                if (filtered.Count == 0 && allowFallback)
                 {
-                    filtered = await QueryCatalogAsync(entry.FallbackBaseKey).ConfigureAwait(false);
+                    filtered = await QueryCatalogAsync(entry.FallbackBaseKey!).ConfigureAwait(false);
                     if (filtered.Count > 0)
                     {
-                        matchedKey = entry.FallbackBaseKey;
+                        matchedKey = entry.FallbackBaseKey!;
                         isExact = false;
                     }
                 }
 
                 if (filtered.Count > 0)
                 {
+                    var isSubsysFallback = !isExact && hwId.Contains("SUBSYS_", StringComparison.OrdinalIgnoreCase);
                     lock (resultLock)
                     {
                         foreach (var item in filtered)
                         {
                             foreach (var device in entry.Devices)
                             {
+                                if (isSubsysFallback && !device.HasProblemOrMissingDriver)
+                                    continue;
+
                                 if (IsExtensionOrSwComponentMismatch(item, device))
                                     continue;
 

@@ -71,7 +71,7 @@ public sealed partial class AppStateService : ObservableObject
 
         Orchestrator = new DriverUpdateOrchestrator(Enumerator, providers, Store, Logger);
         BackupService = new DriverBackupService(Store, Logger);
-        RollbackService = new DriverRollbackService(BackupService, Logger);
+        RollbackService = new DriverRollbackService(BackupService, Logger, Store);
         InstallerService = new DriverInstallerService(Store, BackupService, MicrosoftCatalogProvider, SdioProvider, logger: Logger);
         CleanerService = new DriverStoreCleanerService(Enumerator, Logger);
         SoftwareService = new SoftwareUpdateService(Logger);
@@ -90,7 +90,8 @@ public sealed partial class AppStateService : ObservableObject
 
     public Task<(bool Succeeded, int IndexCount, string Message)> EnsureFirstRunSdioBootstrapAsync(
         IProgress<string>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<OperationProgress>? operationProgress = null)
     {
         if (!Settings.EnableSdioProvider ||
             !Settings.AutoDownloadSdioIndexesOnStartup ||
@@ -100,7 +101,36 @@ public sealed partial class AppStateService : ObservableObject
             return Task.FromResult((true, count, count > 0 ? $"Índices SDIO listos ({count} paquetes)." : string.Empty));
         }
 
-        return SdioProvider.EnsureEngineAndIndexesAsync(Settings, progress, cancellationToken);
+        return SdioProvider.EnsureEngineAndIndexesAsync(Settings, progress, cancellationToken, operationProgress);
+    }
+
+    public void ApplyInstallReport(BatchInstallReport report)
+    {
+        if (LastScanResult is null) return;
+
+        foreach (var entry in report.Entries.Where(e => e.Succeeded))
+        {
+            var dev = LastScanResult.Devices.FirstOrDefault(d =>
+                string.Equals(d.InstanceId, entry.DeviceInstanceId, StringComparison.OrdinalIgnoreCase));
+            if (dev is null) continue;
+
+            var installedDate = dev.BestCandidate?.DriverDate ?? DateOnly.FromDateTime(DateTime.Now);
+            if (dev.BestCandidate?.IsManualBiosArchive != true)
+            {
+                dev.InstalledVersionRaw = entry.NewVersion;
+                dev.InstalledVersion = ControlYourDrivers.Core.Matching.DriverVersionComparer.ParseVersion(entry.NewVersion);
+                dev.InstalledDate = installedDate;
+            }
+
+            dev.AllCandidates.Clear();
+            dev.BestCandidate = null;
+            dev.IsSelectedForUpdate = false;
+            dev.State = DriverUpdateState.UpToDate;
+        }
+
+        PendingUpdatesBadgeCount = LastScanResult.UpdatesAvailableCount +
+            LastScanResult.Devices.Count(d => d.State == DriverUpdateState.MissingOrProblem && d.BestCandidate is not null);
+        ScanCompleted?.Invoke(this, EventArgs.Empty);
     }
 
     public void NotifySoftwareScanCompleted(SoftwareScanResult result)
