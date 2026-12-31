@@ -73,64 +73,75 @@ public sealed class DriverInstallerService
 
         var history = _store.LoadHistory();
         var currentArch = RuntimeInformation.OSArchitecture;
+        var tempPacksToCleanup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var idx = 0; idx < targets.Count; idx++)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var dev = targets[idx];
-            var candidate = dev.BestCandidate!;
-            var sliceStart = basePct + (100.0 - basePct) * idx / targets.Count;
-            var sliceSpan = (100.0 - basePct) / targets.Count;
-
-            void ReportSlice(string msg, double fraction)
+            for (var idx = 0; idx < targets.Count; idx++)
             {
-                var pct = sliceStart + sliceSpan * Math.Clamp(fraction, 0.0, 1.0);
-                reporter.ReportDeterminate(msg, pct);
+                cancellationToken.ThrowIfCancellationRequested();
+                var dev = targets[idx];
+                var candidate = dev.BestCandidate!;
+                var sliceStart = basePct + (100.0 - basePct) * idx / targets.Count;
+                var sliceSpan = (100.0 - basePct) / targets.Count;
+
+                void ReportSlice(string msg, double fraction)
+                {
+                    var pct = sliceStart + sliceSpan * Math.Clamp(fraction, 0.0, 1.0);
+                    reporter.ReportDeterminate(msg, pct);
+                }
+
+                var sliceProgress = new CallbackProgress<OperationProgress>(p =>
+                {
+                    if (!p.IsIndeterminate && p.Percent.HasValue)
+                        ReportSlice(p.Message, p.Percent.Value / 100.0);
+                    else
+                        reporter.ReportDeterminate(p.Message, sliceStart + sliceSpan * 0.15);
+                });
+
+                ReportSlice($"[{idx + 1}/{targets.Count}] Preparando {dev.FriendlyName} ({candidate.VersionDisplay})...", 0.05);
+
+                if (settings.BackupDriversBeforeInstall &&
+                    !candidate.IsManualBiosArchive &&
+                    !string.IsNullOrWhiteSpace(dev.InfName) &&
+                    dev.InfName.StartsWith("oem", StringComparison.OrdinalIgnoreCase))
+                {
+                    ReportSlice($"[{idx + 1}/{targets.Count}] Creando copia de seguridad de {dev.FriendlyName}...", 0.10);
+                    await _backupService.BackupDeviceDriverAsync(dev, cancellationToken).ConfigureAwait(false);
+                }
+
+                var (ok, reboot, code, msg) = await InstallSingleCandidateAsync(
+                    dev, candidate, currentArch, settings, status, sliceProgress, tempPacksToCleanup, cancellationToken).ConfigureAwait(false);
+
+                if (ok) report.SucceededCount++;
+                else report.FailedCount++;
+                if (reboot) report.RebootRequired = true;
+
+                var entry = new UpdateHistoryEntry
+                {
+                    Timestamp = DateTimeOffset.Now,
+                    DeviceName = dev.FriendlyName,
+                    DeviceInstanceId = dev.InstanceId,
+                    PreviousVersion = dev.InstalledVersionDisplay,
+                    NewVersion = candidate.VersionDisplay,
+                    Source = candidate.Source,
+                    Succeeded = ok,
+                    RebootRequired = reboot,
+                    ExitCode = code,
+                    Message = msg
+                };
+
+                report.Entries.Add(entry);
+                history.Insert(0, entry);
+                ReportSlice($"[{idx + 1}/{targets.Count}] {dev.FriendlyName}: {(ok ? "completado" : "error")}", 1.0);
             }
-
-            var sliceProgress = new CallbackProgress<OperationProgress>(p =>
+        }
+        finally
+        {
+            foreach (var tempPack in tempPacksToCleanup)
             {
-                if (!p.IsIndeterminate && p.Percent.HasValue)
-                    ReportSlice(p.Message, p.Percent.Value / 100.0);
-                else
-                    reporter.ReportDeterminate(p.Message, sliceStart + sliceSpan * 0.15);
-            });
-
-            ReportSlice($"[{idx + 1}/{targets.Count}] Preparando {dev.FriendlyName} ({candidate.VersionDisplay})...", 0.05);
-
-            if (settings.BackupDriversBeforeInstall &&
-                !candidate.IsManualBiosArchive &&
-                !string.IsNullOrWhiteSpace(dev.InfName) &&
-                dev.InfName.StartsWith("oem", StringComparison.OrdinalIgnoreCase))
-            {
-                ReportSlice($"[{idx + 1}/{targets.Count}] Creando copia de seguridad de {dev.FriendlyName}...", 0.10);
-                await _backupService.BackupDeviceDriverAsync(dev, cancellationToken).ConfigureAwait(false);
+                try { if (File.Exists(tempPack)) File.Delete(tempPack); } catch { }
             }
-
-            var (ok, reboot, code, msg) = await InstallSingleCandidateAsync(
-                dev, candidate, currentArch, settings, status, sliceProgress, cancellationToken).ConfigureAwait(false);
-
-            if (ok) report.SucceededCount++;
-            else report.FailedCount++;
-            if (reboot) report.RebootRequired = true;
-
-            var entry = new UpdateHistoryEntry
-            {
-                Timestamp = DateTimeOffset.Now,
-                DeviceName = dev.FriendlyName,
-                DeviceInstanceId = dev.InstanceId,
-                PreviousVersion = dev.InstalledVersionDisplay,
-                NewVersion = candidate.VersionDisplay,
-                Source = candidate.Source,
-                Succeeded = ok,
-                RebootRequired = reboot,
-                ExitCode = code,
-                Message = msg
-            };
-
-            report.Entries.Add(entry);
-            history.Insert(0, entry);
-            ReportSlice($"[{idx + 1}/{targets.Count}] {dev.FriendlyName}: {(ok ? "completado" : "error")}", 1.0);
         }
 
         _store.SaveHistory(history.Take(300).ToList());
@@ -145,6 +156,7 @@ public sealed class DriverInstallerService
         AppSettings settings,
         IProgress<string>? status,
         IProgress<OperationProgress>? sliceProgress,
+        ISet<string> tempPacksToCleanup,
         CancellationToken cancellationToken)
     {
         try
@@ -196,6 +208,30 @@ public sealed class DriverInstallerService
                     try
                     {
                         sliceProgress?.Report(OperationProgress.Determinate($"Instalando controlador {device.FriendlyName}...", 90));
+
+                        if (!string.IsNullOrWhiteSpace(candidate.SdioInfSubpath))
+                        {
+                            var normalizedSub = candidate.SdioInfSubpath.Replace('/', '\\').TrimStart('\\');
+                            var exactInf = Path.Combine(sdioExt.ExtractedDir, normalizedSub);
+                            if (!File.Exists(exactInf))
+                            {
+                                var infName = Path.GetFileName(normalizedSub);
+                                var matches = Directory.EnumerateFiles(sdioExt.ExtractedDir, infName, SearchOption.AllDirectories).ToList();
+                                if (matches.Count == 1)
+                                    exactInf = matches[0];
+                            }
+
+                            if (File.Exists(exactInf))
+                            {
+                                var val = InfParserAndValidator.ValidateFileForArchitecture(exactInf, hostArchitecture);
+                                if (!val.IsCompatible)
+                                    return (false, false, -20, val.Reason);
+
+                                return await RunPnPUtilInstallAsync(exactInf, subdirs: false, cancellationToken)
+                                    .ConfigureAwait(false);
+                            }
+                        }
+
                         return await ValidateAndInstallInfDirectoryAsync(
                             sdioExt.ExtractedDir,
                             hostArchitecture,
@@ -209,7 +245,7 @@ public sealed class DriverInstallerService
                             !string.IsNullOrWhiteSpace(sdioExt.PackArchivePath) &&
                             sdioExt.PackArchivePath.StartsWith(_store.TempDownloadsDirectory, StringComparison.OrdinalIgnoreCase))
                         {
-                            try { if (File.Exists(sdioExt.PackArchivePath)) File.Delete(sdioExt.PackArchivePath); } catch { }
+                            tempPacksToCleanup.Add(sdioExt.PackArchivePath);
                         }
                     }
                 }

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -7,6 +9,7 @@ using ControlYourDrivers.Core.Matching;
 using ControlYourDrivers.Core.Models;
 using ControlYourDrivers.Core.Services;
 using MonoTorrent;
+using MonoTorrent.BEncoding;
 using MonoTorrent.Client;
 
 namespace ControlYourDrivers.Core.Providers;
@@ -24,7 +27,7 @@ public sealed record SdioParsedDriverEntry(
 public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 {
     private const string FallbackTorrentUrl = "https://www.snappy-driver-installer.org/downloads/SDIO_Update.torrent";
-    private static readonly byte[] SevenZipStubHeader = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
+    private static readonly byte[] SevenZipMagicHeader = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
     private static readonly SemaphoreSlim BootstrapLock = new(1, 1);
 
     private readonly SettingsAndHistoryStore _store;
@@ -87,23 +90,41 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         var sdioDir = exe is not null
             ? Path.GetDirectoryName(exe)!
             : Path.Combine(_store.EnginesDirectory, "SDIO");
-        return Path.Combine(sdioDir, "index_cache", "indexes");
+        return Path.Combine(sdioDir, "indexes", "SDIO");
     }
 
     public int GetCachedIndexCount(AppSettings settings)
     {
         try
         {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var cacheDir = GetIndexCacheDirectory(settings);
-            var count = Directory.Exists(cacheDir) ? Directory.EnumerateFiles(cacheDir, "DP_*.bin").Count() : 0;
+            if (Directory.Exists(cacheDir))
+            {
+                foreach (var f in Directory.EnumerateFiles(cacheDir, "*.bin"))
+                {
+                    var name = Path.GetFileName(f);
+                    var canonical = name.StartsWith("_DP_", StringComparison.OrdinalIgnoreCase) ? name[1..] : name;
+                    if (canonical.StartsWith("DP_", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).Length >= 64)
+                        seen.Add(canonical);
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(settings.CustomSdioFolderPath))
             {
                 var customIdx = Path.Combine(settings.CustomSdioFolderPath, "indexes");
                 if (Directory.Exists(customIdx))
-                    count = Math.Max(count, Directory.EnumerateFiles(customIdx, "DP_*.bin", SearchOption.AllDirectories).Count());
+                {
+                    foreach (var f in Directory.EnumerateFiles(customIdx, "*.bin", SearchOption.AllDirectories))
+                    {
+                        var name = Path.GetFileName(f);
+                        var canonical = name.StartsWith("_DP_", StringComparison.OrdinalIgnoreCase) ? name[1..] : name;
+                        if (canonical.StartsWith("DP_", StringComparison.OrdinalIgnoreCase) && new FileInfo(f).Length >= 64)
+                            seen.Add(canonical);
+                    }
+                }
             }
-            return count;
+            return seen.Count;
         }
         catch { return 0; }
     }
@@ -178,8 +199,8 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
     /// <summary>
     /// Downloads the SDIO engine (SHA-256 verified), fetches SDIO_Update.torrent, and downloads
-    /// all ~110 DP_*.bin index files over direct HTTPS WebSeed with 6-byte .7z stubs so headless
-    /// matching works instantaneously without hitting Hyper-V blocked torrent port 50171.
+    /// all ~110 _DP_*.bin online index files over direct HTTPS WebSeed into SDIO's native
+    /// indexes\SDIO layout (no stub_drivers) so SDIO preserves full pack names and never deletes indexes.
     /// </summary>
     public async Task<(bool Succeeded, int IndexCount, string Message)> EnsureEngineAndIndexesAsync(
         AppSettings settings,
@@ -199,11 +220,50 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                 return (false, 0, eng.Message);
 
             var sdioDir = Path.GetDirectoryName(eng.ExePath)!;
-            var indexesDir = Path.Combine(sdioDir, "index_cache", "indexes");
-            var stubDriversDir = Path.Combine(sdioDir, "index_cache", "stub_drivers");
+            var indexesDir = Path.Combine(sdioDir, "indexes", "SDIO");
+            var driversDir = Path.Combine(sdioDir, "drivers");
             var torrentPath = Path.Combine(sdioDir, "SDIO_Update.torrent");
             Directory.CreateDirectory(indexesDir);
-            Directory.CreateDirectory(stubDriversDir);
+            Directory.CreateDirectory(driversDir);
+
+            // Migrate valid .bin indexes out of legacy index_cache layout and remove stub_drivers
+            var legacyRoot = Path.Combine(sdioDir, "index_cache");
+            var legacyIndexes = Path.Combine(legacyRoot, "indexes");
+            if (Directory.Exists(legacyIndexes))
+            {
+                foreach (var oldBin in Directory.EnumerateFiles(legacyIndexes, "*.bin"))
+                {
+                    var name = Path.GetFileName(oldBin);
+                    var canonical = name.StartsWith("_DP_", StringComparison.OrdinalIgnoreCase) ? name[1..] : name;
+                    if (!canonical.StartsWith("DP_", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var targetPath = Path.Combine(indexesDir, "_" + canonical);
+                    if (!IsValidSdwIndexFile(targetPath) && IsValidSdwIndexFile(oldBin))
+                    {
+                        try { File.Move(oldBin, targetPath, overwrite: true); } catch { }
+                    }
+                }
+            }
+            if (Directory.Exists(legacyRoot))
+            {
+                try { Directory.Delete(legacyRoot, recursive: true); } catch { }
+            }
+
+            // Ensure any unprefixed DP_*.bin files in indexes\SDIO are renamed to _DP_*.bin
+            foreach (var existingBin in Directory.EnumerateFiles(indexesDir, "DP_*.bin"))
+            {
+                var name = Path.GetFileName(existingBin);
+                var onlinePath = Path.Combine(indexesDir, "_" + name);
+                if (!File.Exists(onlinePath))
+                {
+                    try { File.Move(existingBin, onlinePath); } catch { }
+                }
+                else
+                {
+                    try { File.Delete(existingBin); } catch { }
+                }
+            }
 
             reporter.ReportDeterminate("Descargando catálogo maestro SDIO_Update.torrent...", 8);
             byte[] torrentBytes;
@@ -223,23 +283,19 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
             var activeSet = binNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            // Clean stale indexes/stubs that are no longer in the latest torrent
-            foreach (var oldBin in Directory.EnumerateFiles(indexesDir, "DP_*.bin"))
+            // Clean stale online indexes that are no longer in the latest torrent
+            foreach (var oldBin in Directory.EnumerateFiles(indexesDir, "*.bin"))
             {
-                if (!activeSet.Contains(Path.GetFileName(oldBin)))
+                var fileName = Path.GetFileName(oldBin);
+                var canonical = fileName.StartsWith("_DP_", StringComparison.OrdinalIgnoreCase) ? fileName[1..] : fileName;
+                if (!activeSet.Contains(canonical))
                 {
                     try { File.Delete(oldBin); } catch { }
-                    var oldStub = Path.Combine(stubDriversDir, Path.ChangeExtension(Path.GetFileName(oldBin), ".7z"));
-                    try { if (File.Exists(oldStub)) File.Delete(oldStub); } catch { }
                 }
             }
 
             var toDownload = binNames
-                .Where(name =>
-                {
-                    var p = Path.Combine(indexesDir, name);
-                    return !File.Exists(p) || new FileInfo(p).Length < 64;
-                })
+                .Where(name => !IsValidSdwIndexFile(Path.Combine(indexesDir, "_" + name)))
                 .ToList();
 
             var webSeedBase = settings.SdioWebSeedBaseUrl.TrimEnd('/');
@@ -295,7 +351,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                             // Verify SDW magic bytes (0x53 0x44 0x57) so HTML 404/challenge pages are never saved
                             if (bytes.Length >= 16 && bytes[0] == 0x53 && bytes[1] == 0x44 && bytes[2] == 0x57)
                             {
-                                var binPath = Path.Combine(indexesDir, binName);
+                                var binPath = Path.Combine(indexesDir, "_" + binName);
                                 await File.WriteAllBytesAsync(binPath, bytes, cancellationToken).ConfigureAwait(false);
                                 Interlocked.Increment(ref downloadedOk);
                             }
@@ -325,15 +381,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
 
-            // Ensure 6-byte .7z stub header exists for every downloaded .bin so SDIO loads the index
-            foreach (var binFile in Directory.EnumerateFiles(indexesDir, "DP_*.bin"))
-            {
-                var stubPath = Path.Combine(stubDriversDir, Path.ChangeExtension(Path.GetFileName(binFile), ".7z"));
-                if (!File.Exists(stubPath))
-                    await File.WriteAllBytesAsync(stubPath, SevenZipStubHeader, cancellationToken).ConfigureAwait(false);
-            }
-
-            var finalCount = Directory.EnumerateFiles(indexesDir, "DP_*.bin").Count();
+            var finalCount = Directory.EnumerateFiles(indexesDir, "_DP_*.bin").Count(IsValidSdwIndexFile);
             var msg = $"Índices SDIO listos ({finalCount}/{binNames.Count} paquetes indexados).";
             reporter.ReportDeterminate(msg, 100);
             _logger?.Info("SDIO", msg);
@@ -381,7 +429,9 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         }
 
         var sdioDir = Path.GetDirectoryName(exePath)!;
-        var logsDir = Path.Combine(sdioDir, "index_cache", "logs_tmp");
+        var driversDir = Path.Combine(sdioDir, "drivers");
+        var logsDir = Path.Combine(sdioDir, "logs_tmp");
+        Directory.CreateDirectory(driversDir);
         if (Directory.Exists(logsDir))
         {
             foreach (var oldLog in Directory.EnumerateFiles(logsDir, "*.txt"))
@@ -391,13 +441,13 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         }
         Directory.CreateDirectory(logsDir);
 
-        // Use relative paths inside SDIO working directory so spaces in %LOCALAPPDATA% never break SDIO scripting
-        var scriptPath = Path.Combine(sdioDir, "index_cache", "cyd-scan.txt");
+        // Use SDIO's native drpdir/indexdir layout so embedded "drivers\" prefixes stay intact and _DP_*.bin files are never deleted
+        var scriptPath = Path.Combine(logsDir, "cyd-scan.txt");
         var script = """
             enableinstall off
-            indexdir index_cache\indexes
-            drpdir index_cache\stub_drivers
-            logdir index_cache\logs_tmp
+            drpdir drivers
+            indexdir indexes\SDIO
+            logdir logs_tmp
             verbose 440
             logging on
             init
@@ -410,12 +460,13 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             status?.Report($"Analizando {GetCachedIndexCount(settings)} índices SDIO en paralelo...");
             var run = await ProcessRunner.RunAsync(
                 exePath,
-                [@"-script:index_cache\cyd-scan.txt"],
+                [@"-script:logs_tmp\cyd-scan.txt"],
                 workingDirectory: sdioDir,
                 timeout: TimeSpan.FromMinutes(3),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             var logFile = Directory.EnumerateFiles(logsDir, "*.txt")
+                .Where(f => !string.Equals(Path.GetFileName(f), "cyd-scan.txt", StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
 
@@ -431,9 +482,14 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
 
             foreach (var entry in parsed)
             {
+                var packName = ResolveCanonicalPackName(entry.PackName, settings);
+                if (string.IsNullOrWhiteSpace(packName))
+                    continue;
+
                 foreach (var dev in devices)
                 {
-                    if (!HardwareIdNormalizer.HardwareIdsMatch(entry.HardwareId, dev.HardwareIds, dev.CompatibleIds, out var exact))
+                    var compatIds = dev.HasProblemOrMissingDriver ? dev.CompatibleIds : Array.Empty<string>();
+                    if (!HardwareIdNormalizer.HardwareIdsMatch(entry.HardwareId, dev.HardwareIds, compatIds, out var exact))
                         continue;
 
                     matches.Add(new DriverCandidateMatch(dev.InstanceId, new DriverCandidate
@@ -447,8 +503,8 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                         MatchedHardwareId = entry.HardwareId,
                         IsExactHardwareIdMatch = exact,
                         IsWhqlSigned = false,
-                        SdioCategory = entry.Category,
-                        SdioPackName = entry.PackName,
+                        SdioCategory = InferCategoryFromPack(packName),
+                        SdioPackName = packName,
                         SdioInfSubpath = entry.InfPath,
                         TargetArchitectures = [Architecture.X64]
                     }));
@@ -490,7 +546,8 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         if (exePath is null)
             return (false, null, null, "No se encontró el ejecutable SDIO_x64*.exe.");
 
-        var packName = Path.GetFileName(candidate.SdioPackName);
+        var packName = ResolveCanonicalPackName(Path.GetFileName(candidate.SdioPackName), settings)
+                       ?? Path.GetFileName(candidate.SdioPackName);
         var packPath = FindLocalFullPack(packName, settings);
 
         if (packPath is null)
@@ -500,39 +557,76 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
                 : _store.TempDownloadsDirectory;
             packPath = Path.Combine(destRoot, packName);
 
-            // 1. Try fast direct HTTPS WebSeed first
+            // 1. Try fast direct HTTPS WebSeed first (with retries on 418/429/503 and immediate P2P fallback on 404)
             var webSeedUrl = $"{settings.SdioWebSeedBaseUrl.TrimEnd('/')}/drivers/{Uri.EscapeDataString(packName)}";
             var gotViaHttp = false;
+            int[] retryDelaysMs = [800, 2000];
+            var partPath = $"{packPath}.{Guid.NewGuid():N}.part";
             try
             {
-                reporter.ReportIndeterminate($"Descargando {packName} vía HTTPS WebSeed...");
-                using var req = new HttpRequestMessage(HttpMethod.Get, webSeedUrl);
-                req.Headers.Referrer = new Uri("https://www.glenn.delahoy.com/");
-                using var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                var mediaType = resp.Content.Headers.ContentType?.MediaType ?? string.Empty;
-                if (resp.IsSuccessStatusCode && !mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
+                for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    await HttpDownloadHelper.CopyResponseToFileWithProgressAsync(
-                        resp,
-                        packPath,
-                        packName,
-                        (msg, pct) =>
+                    reporter.ReportIndeterminate($"Descargando {packName} vía HTTPS WebSeed...");
+                    using var req = new HttpRequestMessage(HttpMethod.Get, webSeedUrl);
+                    req.Headers.Referrer = new Uri("https://www.glenn.delahoy.com/");
+                    using var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+
+                    if (resp.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        _logger?.Info("SDIO", $"Paquete {packName} no alojado en WebSeed HTTP (404); usando BitTorrent P2P...");
+                        break;
+                    }
+
+                    if (resp.StatusCode is (HttpStatusCode)418 or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+                    {
+                        if (attempt < retryDelaysMs.Length)
                         {
-                            if (pct.HasValue)
-                                reporter.ReportDeterminate(msg, pct.Value * 0.90);
-                            else
-                                reporter.ReportIndeterminate(msg);
-                        },
-                        cancellationToken).ConfigureAwait(false);
-                    gotViaHttp = new FileInfo(packPath).Length > 65536;
+                            await Task.Delay(retryDelaysMs[attempt], cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+                        break;
+                    }
+
+                    var mediaType = resp.Content.Headers.ContentType?.MediaType ?? string.Empty;
+                    if (resp.IsSuccessStatusCode && !mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await HttpDownloadHelper.CopyResponseToFileWithProgressAsync(
+                            resp,
+                            partPath,
+                            packName,
+                            (msg, pct) =>
+                            {
+                                if (pct.HasValue)
+                                    reporter.ReportDeterminate(msg, pct.Value * 0.90);
+                                else
+                                    reporter.ReportIndeterminate(msg);
+                            },
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (IsValidFullSevenZipPack(partPath))
+                        {
+                            File.Move(partPath, packPath, overwrite: true);
+                            gotViaHttp = true;
+                        }
+                        else
+                        {
+                            _logger?.Warn("SDIO", $"Descarga WebSeed de {packName} no es un archivo .7z válido.");
+                        }
+                    }
+                    break;
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 _logger?.Warn("SDIO", $"WebSeed directo falló para {packName}: {ex.Message}");
             }
+            finally
+            {
+                try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+            }
 
-            // 2. Fallback to embedded MonoTorrent on ephemeral port 0 (bypasses Hyper-V port 50171 block)
+            // 2. Fallback to embedded MonoTorrent on ephemeral port 0 (handles hybrid v1+v2 SDIO_Update.torrent)
             if (!gotViaHttp)
             {
                 var sdioDir = Path.GetDirectoryName(exePath)!;
@@ -553,7 +647,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             }
         }
 
-        // Extract only the specific INF subfolder for speed and minimal disk usage
+        // Extract only the specific INF subfolder (without trailing \* so nested x64/.cat/.sys files are preserved)
         var extractDir = Path.Combine(_store.TempDownloadsDirectory, $"sdio-ext-{Guid.NewGuid():N}");
         Directory.CreateDirectory(extractDir);
 
@@ -562,7 +656,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         {
             var subDir = Path.GetDirectoryName(candidate.SdioInfSubpath.Replace('/', '\\'));
             if (!string.IsNullOrWhiteSpace(subDir))
-                args.Add($"{subDir}\\*");
+                args.Add(subDir);
         }
         args.Add($"-o{extractDir}");
         args.Add("-y");
@@ -574,7 +668,17 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             timeout: TimeSpan.FromMinutes(4),
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        if (extRes.ExitCode != 0 && !Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
+        if (!Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
+        {
+            // Fallback to built-in Windows tar.exe (libarchive supports .7z)
+            await ProcessRunner.RunAsync(
+                "tar.exe",
+                ["-xf", packPath, "-C", extractDir],
+                timeout: TimeSpan.FromMinutes(4),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
             return (false, null, packPath, $"Error extrayendo {packName} (código {extRes.ExitCode}).");
 
         reporter.ReportDeterminate("Paquete SDIO descargado y extraído.", 100);
@@ -590,7 +694,9 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         CancellationToken cancellationToken)
     {
         var reporter = new OperationProgressReporter(status, operationProgress);
-        var torrent = await Torrent.LoadAsync(torrentPath).ConfigureAwait(false);
+        var torrentBytes = await File.ReadAllBytesAsync(torrentPath, cancellationToken).ConfigureAwait(false);
+        var torrent = LoadTorrentCompat(torrentBytes);
+
         var settingsBuilder = new EngineSettingsBuilder
         {
             AllowPortForwarding = false,
@@ -600,44 +706,61 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             }
         };
 
-        using var engine = new ClientEngine(settingsBuilder.ToSettings());
         var workDir = Path.Combine(destinationRoot, $"p2p-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workDir);
+        var finalPackPath = Path.Combine(destinationRoot, packName);
 
-        var manager = await engine.AddAsync(torrent, workDir).ConfigureAwait(false);
-        var targetFile = manager.Files.FirstOrDefault(f =>
-            string.Equals(Path.GetFileName(f.Path), packName, StringComparison.OrdinalIgnoreCase));
-
-        if (targetFile is null)
-            return (false, null, $"No se encontró '{packName}' dentro de SDIO_Update.torrent.");
-
-        foreach (var f in manager.Files)
-        {
-            var prio = f == targetFile ? Priority.High : Priority.DoNotDownload;
-            await manager.SetFilePriorityAsync(f, prio).ConfigureAwait(false);
-        }
-
-        await manager.StartAsync().ConfigureAwait(false);
         try
         {
-            while (targetFile.BitField.PercentComplete < 100.0)
+            string downloadedFilePath;
+            using (var engine = new ClientEngine(settingsBuilder.ToSettings()))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var speedMb = manager.Monitor.DownloadRate / (1024.0 * 1024.0);
-                var pct = targetFile.BitField.PercentComplete;
-                reporter.ReportDeterminate(
-                    $"Descargando {packName} (P2P): {pct:0.0}% — {speedMb:0.2} MB/s ({manager.Peers.Available} peers)",
-                    pct * 0.90);
-                await Task.Delay(750, cancellationToken).ConfigureAwait(false);
+                var manager = await engine.AddAsync(torrent, workDir).ConfigureAwait(false);
+                var targetFile = manager.Files.FirstOrDefault(f =>
+                    string.Equals(Path.GetFileName(f.Path), packName, StringComparison.OrdinalIgnoreCase));
+
+                if (targetFile is null)
+                    return (false, null, $"No se encontró '{packName}' dentro de SDIO_Update.torrent.");
+
+                foreach (var f in manager.Files)
+                {
+                    var prio = f == targetFile ? Priority.High : Priority.DoNotDownload;
+                    await manager.SetFilePriorityAsync(f, prio).ConfigureAwait(false);
+                }
+
+                await manager.StartAsync().ConfigureAwait(false);
+                try
+                {
+                    while (targetFile.BitField.PercentComplete < 100.0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var speedMb = manager.Monitor.DownloadRate / (1024.0 * 1024.0);
+                        var pct = targetFile.BitField.PercentComplete;
+                        reporter.ReportDeterminate(
+                            $"Descargando {packName} (P2P): {pct:0.0}% — {speedMb:0.2} MB/s ({manager.Peers.Available} peers)",
+                            pct * 0.90);
+                        await Task.Delay(750, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    await manager.StopAsync().ConfigureAwait(false);
+                    downloadedFilePath = targetFile.FullPath;
+                }
+                catch
+                {
+                    try { await manager.StopAsync().ConfigureAwait(false); } catch { }
+                    throw;
+                }
             }
 
-            await manager.StopAsync().ConfigureAwait(false);
-            return (true, targetFile.FullPath, "Descarga P2P completada.");
+            if (!IsValidFullSevenZipPack(downloadedFilePath))
+                return (false, null, $"El paquete P2P descargado '{packName}' no es un archivo .7z válido.");
+
+            File.Move(downloadedFilePath, finalPackPath, overwrite: true);
+            return (true, finalPackPath, "Descarga P2P completada.");
         }
-        catch
+        finally
         {
-            try { await manager.StopAsync().ConfigureAwait(false); } catch { }
-            throw;
+            try { if (Directory.Exists(workDir)) Directory.Delete(workDir, recursive: true); } catch { }
         }
     }
 
@@ -646,6 +769,9 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         var dirs = new List<string>();
         if (!string.IsNullOrWhiteSpace(settings.CustomSdioFolderPath))
             dirs.Add(Path.Combine(settings.CustomSdioFolderPath, "drivers"));
+        var sdioExe = FindSdioExecutable(settings);
+        if (sdioExe is not null)
+            dirs.Add(Path.Combine(Path.GetDirectoryName(sdioExe)!, "drivers"));
         dirs.Add(_store.OfflineCacheDirectory);
         dirs.Add(_store.TempDownloadsDirectory);
 
@@ -653,17 +779,119 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
         {
             if (!Directory.Exists(dir)) continue;
             var hit = Directory.EnumerateFiles(dir, packName, SearchOption.AllDirectories)
-                .FirstOrDefault(f => new FileInfo(f).Length > 65536);
+                .FirstOrDefault(f =>
+                    !f.Contains("stub_drivers", StringComparison.OrdinalIgnoreCase) &&
+                    IsValidFullSevenZipPack(f));
             if (hit is not null) return hit;
         }
         return null;
+    }
+
+    private string? ResolveCanonicalPackName(string packName, AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(packName))
+            return null;
+
+        var fileName = Path.GetFileName(packName);
+        if (fileName.StartsWith("DP_", StringComparison.OrdinalIgnoreCase))
+            return fileName;
+
+        var idxDir = GetIndexCacheDirectory(settings);
+        if (Directory.Exists(idxDir))
+        {
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            var matches = Directory.EnumerateFiles(idxDir, "*.bin")
+                .Select(Path.GetFileName)
+                .Where(n => !string.IsNullOrEmpty(n))
+                .Select(n => n!.StartsWith("_DP_", StringComparison.OrdinalIgnoreCase) ? n[1..] : n)
+                .Where(n => n.StartsWith("DP_", StringComparison.OrdinalIgnoreCase) &&
+                            Path.GetFileNameWithoutExtension(n).EndsWith(stem, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (matches.Count == 1)
+                return Path.ChangeExtension(matches[0], ".7z");
+        }
+
+        return null;
+    }
+
+    public static bool IsValidSdwIndexFile(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return false;
+            var fi = new FileInfo(filePath);
+            if (fi.Length < 16) return false;
+            Span<byte> hdr = stackalloc byte[3];
+            using var fs = File.OpenRead(filePath);
+            return fs.Read(hdr) == 3 && hdr[0] == 0x53 && hdr[1] == 0x44 && hdr[2] == 0x57;
+        }
+        catch { return false; }
+    }
+
+    public static bool IsValidFullSevenZipPack(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return false;
+            var fi = new FileInfo(filePath);
+            if (fi.Length < 32) return false;
+            Span<byte> hdr = stackalloc byte[6];
+            using var fs = File.OpenRead(filePath);
+            return fs.Read(hdr) == 6 && hdr.SequenceEqual(SevenZipMagicHeader);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Loads a .torrent file with compatibility fallback for BEP-52 hybrid v1+v2 torrents
+    /// (such as SDIO_Update.torrent) whose .pad/ entries trigger TorrentException in MonoTorrent 3.0.2.
+    /// Preserves the authentic 20-byte V1 SHA-1 swarm InfoHash.
+    /// </summary>
+    public static Torrent LoadTorrentCompat(byte[] torrentBytes)
+    {
+        try
+        {
+            return Torrent.Load(torrentBytes);
+        }
+        catch (TorrentException)
+        {
+            using var ms = new MemoryStream(torrentBytes, writable: false);
+            var (dict, rawHashes) = BEncodedDictionary.DecodeTorrent(ms);
+
+            dict.Remove(new BEncodedString("piece layers"));
+            dict.Remove(new BEncodedString("url-list"));
+
+            var info = (BEncodedDictionary)dict[new BEncodedString("info")];
+            info.Remove(new BEncodedString("file tree"));
+            info.Remove(new BEncodedString("meta version"));
+
+            var rawHashesCtor = typeof(RawInfoHashes).GetConstructor(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                [typeof(ReadOnlyMemory<byte>), typeof(ReadOnlyMemory<byte>)],
+                null)
+                ?? throw new InvalidOperationException("No se encontró el constructor interno de RawInfoHashes en MonoTorrent.");
+
+            var v1OnlyHashes = rawHashesCtor.Invoke([rawHashes.SHA1, ReadOnlyMemory<byte>.Empty]);
+
+            var torrentCtor = typeof(Torrent).GetConstructor(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                [typeof(BEncodedDictionary), typeof(RawInfoHashes)],
+                null)
+                ?? throw new InvalidOperationException("No se encontró el constructor interno de Torrent en MonoTorrent.");
+
+            return (Torrent)torrentCtor.Invoke([dict, v1OnlyHashes]);
+        }
     }
 
     public static IReadOnlyList<string> ExtractIndexBinNamesFromTorrent(byte[] torrentBytes)
     {
         try
         {
-            var torrent = Torrent.Load(torrentBytes);
+            var torrent = LoadTorrentCompat(torrentBytes);
             var list = torrent.Files
                 .Where(f => f.Path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) &&
                             Path.GetFileName(f.Path).StartsWith("DP_", StringComparison.OrdinalIgnoreCase))
@@ -728,6 +956,7 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             if (cols.Length < 13) continue;
 
             var dateRaw = cols[2];
+            var statusRaw = cols[5];
             var packRaw = cols[7];
             var infFile = cols[9];
             var manuf = cols[10];
@@ -735,11 +964,19 @@ public sealed partial class SdioHeadlessProvider : IDriverIndexProvider
             var hwId = HardwareIdNormalizer.Normalize(cols[12]);
             var desc = cols.Length >= 14 ? cols[13] : string.Empty;
 
+            if (int.TryParse(statusRaw, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var statusFlags))
+            {
+                // Filter out INVALID (0x08), WORSE_MATCH (0x01), OLDER (0x80), and DUP (0x800)
+                if ((statusFlags & (0x08 | 0x01 | 0x80 | 0x800)) != 0)
+                    continue;
+            }
+
             if (string.IsNullOrWhiteSpace(hwId) || string.IsNullOrWhiteSpace(packRaw)) continue;
             if (!packRaw.EndsWith(".7z", StringComparison.OrdinalIgnoreCase)) continue;
             if (packRaw.EndsWith("unpacked.7z", StringComparison.OrdinalIgnoreCase)) continue;
 
             var packFileName = Path.GetFileName(packRaw);
+            if (!packFileName.StartsWith("DP_", StringComparison.OrdinalIgnoreCase)) continue;
             var candidate = new SdioParsedDriverEntry(
                 desc,
                 hwId,
