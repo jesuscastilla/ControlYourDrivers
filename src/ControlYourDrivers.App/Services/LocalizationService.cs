@@ -50,6 +50,7 @@ public sealed class LocalizationService : ObservableObject
         ["Drivers_HardwareIdsLabel"] = "Hardware IDs",
         ["Drivers_Copy"] = "Copiar",
         ["Drivers_UpdateThis"] = "Actualizar este",
+        ["Drivers_UpdateSelected"] = "Actualizar seleccionados",
         ["Drivers_Rollback"] = "Revertir (Rollback)",
         ["Drivers_IgnoreVersion"] = "Ignorar versión",
         ["Drivers_IgnoreDevice"] = "Ignorar dispositivo",
@@ -114,7 +115,7 @@ public sealed class LocalizationService : ObservableObject
         ["Settings_CheckUpdates"] = "Comprobar ahora",
         ["Settings_About"] = "Acerca de ControlYourDrivers",
         ["Settings_AboutBody"] = "Software libre bajo licencia GNU GPLv3. Sin procesos en segundo plano ni telemetría. Compatible con Windows 10/11 (x64 y ARM64).",
-        ["Settings_CreditsAuthor"] = "Desarrollado por Jesús Castilla (DiploTech)",
+        ["Settings_CreditsAuthor"] = "DiploTech | jesuscastilla — Desarrollado por Jesús Castilla",
         ["Settings_VisitWebsite"] = "Visitar diplotech.es",
         ["Settings_ViewGitHub"] = "Repositorio GitHub",
 
@@ -188,6 +189,7 @@ public sealed class LocalizationService : ObservableObject
         ["Drivers_HardwareIdsLabel"] = "Hardware IDs",
         ["Drivers_Copy"] = "Copy",
         ["Drivers_UpdateThis"] = "Update this",
+        ["Drivers_UpdateSelected"] = "Update selected",
         ["Drivers_Rollback"] = "Rollback",
         ["Drivers_IgnoreVersion"] = "Ignore version",
         ["Drivers_IgnoreDevice"] = "Ignore device",
@@ -252,7 +254,7 @@ public sealed class LocalizationService : ObservableObject
         ["Settings_CheckUpdates"] = "Check now",
         ["Settings_About"] = "About ControlYourDrivers",
         ["Settings_AboutBody"] = "Free software licensed under GNU GPLv3. No background processes or telemetry. Supports Windows 10/11 (x64 & ARM64).",
-        ["Settings_CreditsAuthor"] = "Developed by Jesús Castilla (DiploTech)",
+        ["Settings_CreditsAuthor"] = "DiploTech | jesuscastilla — Developed by Jesús Castilla",
         ["Settings_VisitWebsite"] = "Visit diplotech.es",
         ["Settings_ViewGitHub"] = "GitHub Repository",
 

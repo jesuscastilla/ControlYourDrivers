@@ -14,6 +14,8 @@ public sealed partial class DriversPage : Page
     private DeviceItemViewModel? _selectedItem;
     private string _activeFilter = "updates";
     private bool _suppressCombo;
+    private CancellationTokenSource? _opCts;
+    private bool _isOpBusy;
 
     public DriversPage()
     {
@@ -38,6 +40,8 @@ public sealed partial class DriversPage : Page
         ChipAll.Content = loc["Drivers_FilterAll"];
         SelectRecBtn.Content = loc["Drivers_SelectRecommended"];
         ClearSelBtn.Content = loc["Drivers_ClearSelection"];
+        CancelDriversOpBtn.Content = loc["Dash_Cancel"];
+        RefreshSelectionCount();
         InspectorEmptyText.Text = loc["Drivers_InspectorEmpty"];
         LblCurrent.Text = loc["Drivers_CurrentLabel"];
         LblAvail.Text = loc["Drivers_AvailableLabel"];
@@ -58,8 +62,28 @@ public sealed partial class DriversPage : Page
     private void ReloadFromState()
     {
         var devices = App.State.LastScanResult?.Devices ?? [];
-        _allItems = devices.Select(d => new DeviceItemViewModel(d)).ToList();
+        _allItems = devices.Select(d =>
+        {
+            var vm = new DeviceItemViewModel(d);
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(DeviceItemViewModel.IsSelected))
+                    DispatcherQueue.TryEnqueue(RefreshSelectionCount);
+            };
+            return vm;
+        }).ToList();
         ApplyFilter();
+        RefreshSelectionCount();
+    }
+
+    private void RefreshSelectionCount()
+    {
+        var count = _allItems.Count(i => i.IsSelected && i.HasCandidate);
+        UpdateSelectedDriversBtn.IsEnabled = !_isOpBusy && count > 0;
+        UpdateSelectedDriversBtn.Content = count > 0
+            ? $"{App.State.Loc["Drivers_UpdateSelected"]} ({count})"
+            : App.State.Loc["Drivers_UpdateSelected"];
+        CancelDriversOpBtn.Visibility = _isOpBusy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyFilter()
@@ -141,12 +165,89 @@ public sealed partial class DriversPage : Page
         {
             item.IsSelected = item.HasCandidate && !item.IsFirmware && item.Device.State != DriverUpdateState.Ignored;
         }
+        RefreshSelectionCount();
     }
 
     private void ClearSelBtn_Click(object sender, RoutedEventArgs e)
     {
         foreach (var item in _allItems) item.IsSelected = false;
+        RefreshSelectionCount();
     }
+
+    private async void UpdateSelectedDriversBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isOpBusy) return;
+        var selected = _allItems
+            .Where(i => i.IsSelected && i.HasCandidate && i.Device.BestCandidate is not null)
+            .Select(i => i.Device)
+            .ToList();
+        if (selected.Count == 0) return;
+
+        _isOpBusy = true;
+        _opCts = new CancellationTokenSource();
+        UpdateThisBtn.IsEnabled = false;
+        RefreshSelectionCount();
+        App.State.BeginGlobalOperation($"Preparando instalación de {selected.Count} controladores...", indeterminate: false);
+
+        var opProgress = new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
+        {
+            App.State.ReportGlobalProgress(p);
+            PageFeedbackBar.Message = string.IsNullOrEmpty(p.PercentText) ? p.Message : $"{p.Message} ({p.PercentText})";
+            PageFeedbackBar.Severity = InfoBarSeverity.Informational;
+            PageFeedbackBar.IsOpen = true;
+        }));
+
+        try
+        {
+            var report = await App.State.InstallerService.InstallSelectedAsync(
+                selected,
+                App.State.Settings,
+                null,
+                _opCts.Token,
+                opProgress);
+
+            if (report.RebootRequired) App.State.RebootRecommended = true;
+            if (report.SucceededCount > 0)
+                App.State.ApplyInstallReport(report);
+
+            var failedMsgs = report.Entries
+                .Where(en => !en.Succeeded)
+                .Select(en => $"{en.DeviceName}: {en.Message}")
+                .Take(2)
+                .ToList();
+
+            var summary = $"Completado: {report.SucceededCount} instalados, {report.FailedCount} errores.";
+            if (failedMsgs.Count > 0)
+                summary += " " + string.Join(" | ", failedMsgs);
+
+            PageFeedbackBar.Message = summary;
+            PageFeedbackBar.Severity = report.FailedCount == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+            PageFeedbackBar.IsOpen = true;
+        }
+        catch (OperationCanceledException)
+        {
+            PageFeedbackBar.Message = "Instalación cancelada por el usuario.";
+            PageFeedbackBar.Severity = InfoBarSeverity.Warning;
+            PageFeedbackBar.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            PageFeedbackBar.Message = $"Error instalando controladores: {ex.Message}";
+            PageFeedbackBar.Severity = InfoBarSeverity.Error;
+            PageFeedbackBar.IsOpen = true;
+        }
+        finally
+        {
+            App.State.EndGlobalOperation();
+            _isOpBusy = false;
+            _opCts?.Dispose();
+            _opCts = null;
+            UpdateThisBtn.IsEnabled = _selectedItem?.HasCandidate == true;
+            RefreshSelectionCount();
+        }
+    }
+
+    private void CancelDriversOpBtn_Click(object sender, RoutedEventArgs e) => _opCts?.Cancel();
 
     private void DevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -252,18 +353,23 @@ public sealed partial class DriversPage : Page
 
     private async void UpdateThisBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedItem?.Device.BestCandidate is null) return;
+        if (_isOpBusy || _selectedItem?.Device.BestCandidate is null) return;
+        _isOpBusy = true;
+        _opCts = new CancellationTokenSource();
         UpdateThisBtn.IsEnabled = false;
+        RefreshSelectionCount();
         InspectorProgressPanel.Visibility = Visibility.Visible;
         InspectorProgressBar.IsIndeterminate = false;
         InspectorProgressBar.Value = 0;
         InspectorProgressPct.Text = "0%";
+        App.State.BeginGlobalOperation($"Preparando {_selectedItem.FriendlyName}...", indeterminate: false);
 
         var opProgress = new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
         {
             InspectorProgressBar.IsIndeterminate = p.IsIndeterminate;
             InspectorProgressBar.Value = p.Percent ?? 0;
             InspectorProgressPct.Text = p.PercentText;
+            App.State.ReportGlobalProgress(p);
             ShowFeedback(p.Message, InfoBarSeverity.Informational);
         }));
 
@@ -273,7 +379,7 @@ public sealed partial class DriversPage : Page
                 new[] { _selectedItem.Device },
                 App.State.Settings,
                 null,
-                default,
+                _opCts.Token,
                 opProgress);
 
             if (report.RebootRequired) App.State.RebootRecommended = true;
@@ -293,10 +399,19 @@ public sealed partial class DriversPage : Page
                 ShowFeedback(message, severity);
             }
         }
+        catch (OperationCanceledException)
+        {
+            ShowFeedback("Instalación cancelada por el usuario.", InfoBarSeverity.Warning);
+        }
         finally
         {
+            App.State.EndGlobalOperation();
+            _isOpBusy = false;
+            _opCts?.Dispose();
+            _opCts = null;
             InspectorProgressPanel.Visibility = Visibility.Collapsed;
             UpdateThisBtn.IsEnabled = _selectedItem?.HasCandidate == true;
+            RefreshSelectionCount();
         }
     }
 

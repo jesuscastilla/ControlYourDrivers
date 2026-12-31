@@ -113,6 +113,17 @@ public sealed class DriverInstallerService
                 var (ok, reboot, code, msg) = await InstallSingleCandidateAsync(
                     dev, candidate, currentArch, settings, status, sliceProgress, tempPacksToCleanup, cancellationToken).ConfigureAwait(false);
 
+                var effectiveNewVersion = candidate.VersionDisplay;
+                if (ok && !reboot && !candidate.IsManualBiosArchive)
+                {
+                    var liveVer = PnpDeviceEnumerator.TryQueryLiveDriverVersion(dev.InstanceId);
+                    if (!string.IsNullOrWhiteSpace(liveVer))
+                    {
+                        _logger?.Info("Installer", $"Versión activa verificada en Windows para {dev.FriendlyName}: {liveVer}");
+                        effectiveNewVersion = liveVer;
+                    }
+                }
+
                 if (ok) report.SucceededCount++;
                 else report.FailedCount++;
                 if (reboot) report.RebootRequired = true;
@@ -123,7 +134,7 @@ public sealed class DriverInstallerService
                     DeviceName = dev.FriendlyName,
                     DeviceInstanceId = dev.InstanceId,
                     PreviousVersion = dev.InstalledVersionDisplay,
-                    NewVersion = candidate.VersionDisplay,
+                    NewVersion = effectiveNewVersion,
                     Source = candidate.Source,
                     Succeeded = ok,
                     RebootRequired = reboot,
@@ -187,6 +198,7 @@ public sealed class DriverInstallerService
                         sliceProgress?.Report(OperationProgress.Determinate($"Instalando {device.FriendlyName}...", 85));
                         return await ValidateAndInstallInfDirectoryAsync(
                             Path.GetDirectoryName(candidate.LocalArchiveOrInfPath)!,
+                            device,
                             hostArchitecture,
                             cancellationToken).ConfigureAwait(false);
                     }
@@ -227,13 +239,20 @@ public sealed class DriverInstallerService
                                 if (!val.IsCompatible)
                                     return (false, false, -20, val.Reason);
 
-                                return await RunPnPUtilInstallAsync(exactInf, subdirs: false, cancellationToken)
-                                    .ConfigureAwait(false);
+                                var matchedHwId = FindBestMatchedDeviceHardwareId(exactInf, device);
+                                return await RunPnPUtilAndBindAsync(
+                                    [exactInf],
+                                    useSubdirsPattern: null,
+                                    device,
+                                    exactInf,
+                                    matchedHwId,
+                                    cancellationToken).ConfigureAwait(false);
                             }
                         }
 
                         return await ValidateAndInstallInfDirectoryAsync(
                             sdioExt.ExtractedDir,
+                            device,
                             hostArchitecture,
                             cancellationToken).ConfigureAwait(false);
                     }
@@ -273,13 +292,20 @@ public sealed class DriverInstallerService
                                 return (false, false, -20, val.Reason);
 
                             sliceProgress?.Report(OperationProgress.Determinate($"Instalando {device.FriendlyName}...", 85));
-                            return await RunPnPUtilInstallAsync(candidate.LocalArchiveOrInfPath, subdirs: false, cancellationToken)
-                                .ConfigureAwait(false);
+                            var matchedHwId = FindBestMatchedDeviceHardwareId(candidate.LocalArchiveOrInfPath, device);
+                            return await RunPnPUtilAndBindAsync(
+                                [candidate.LocalArchiveOrInfPath],
+                                useSubdirsPattern: null,
+                                device,
+                                candidate.LocalArchiveOrInfPath,
+                                matchedHwId,
+                                cancellationToken).ConfigureAwait(false);
                         }
 
                         sliceProgress?.Report(OperationProgress.Determinate($"Extrayendo e instalando {device.FriendlyName}...", 82));
                         return await ExtractValidateAndInstallArchiveAsync(
                             candidate.LocalArchiveOrInfPath,
+                            device,
                             candidate,
                             settings,
                             hostArchitecture,
@@ -361,6 +387,7 @@ public sealed class DriverInstallerService
                     sliceProgress?.Report(OperationProgress.Determinate($"Instalando {device.FriendlyName}...", 88));
                     return await ExtractValidateAndInstallArchiveAsync(
                         archivePath,
+                        device,
                         candidate,
                         settings,
                         hostArchitecture,
@@ -379,6 +406,7 @@ public sealed class DriverInstallerService
 
     private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)> ExtractValidateAndInstallArchiveAsync(
         string archivePath,
+        HardwareDevice device,
         DriverCandidate candidate,
         AppSettings settings,
         Architecture hostArchitecture,
@@ -406,6 +434,25 @@ public sealed class DriverInstallerService
             {
                 ZipFile.ExtractToDirectory(archivePath, extractDir, overwriteFiles: true);
             }
+            else if (ext == ".exe" && candidate.Source == DriverSourceKind.NvidiaOfficial)
+            {
+                if (!HasValidAuthenticodeCertificate(archivePath))
+                    return (false, false, -21, "Instalación bloqueada: el instalador de NVIDIA carece de firma digital Authenticode válida.");
+
+                var rawArgs = candidate.SilentInstallArgs ?? "-s -noreboot";
+                var argTokens = rawArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var run = await ProcessRunner.RunAsync(
+                    archivePath,
+                    argTokens,
+                    timeout: TimeSpan.FromMinutes(15),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                var nvReboot = run.ExitCode == 3010;
+                var nvOk = run.ExitCode == 0 || run.ExitCode == 3010;
+                return (nvOk, nvReboot, run.ExitCode, nvOk
+                    ? (nvReboot ? "Instalador oficial NVIDIA completado (requiere reiniciar)." : "Instalador oficial NVIDIA completado correctamente.")
+                    : $"El instalador oficial NVIDIA finalizó con código {run.ExitCode}.");
+            }
             else if (ext is ".7z" or ".exe")
             {
                 var sdioExe = _sdioProvider.FindSdioExecutable(settings);
@@ -421,7 +468,6 @@ public sealed class DriverInstallerService
                 var hasInfs = Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any();
                 if (!hasInfs && ext == ".exe")
                 {
-                    // Official signed vendor installer fallback (Intel DSA / NVIDIA WHQL / OEM)
                     if (candidate.Source is not (DriverSourceKind.IntelOfficial or DriverSourceKind.NvidiaOfficial or DriverSourceKind.OemOfficial))
                         return (false, false, -5, "El ejecutable no contiene archivos .inf extraíbles ni pertenece a un proveedor oficial firmado.");
 
@@ -448,14 +494,24 @@ public sealed class DriverInstallerService
                 return (false, false, -5, $"Formato de paquete '{ext}' no admitido para instalación directa.");
             }
 
-            if (candidate.IsManualBiosArchive &&
-                !Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
+            if (!Directory.EnumerateFiles(extractDir, "*.inf", SearchOption.AllDirectories).Any())
             {
-                return await SaveManualBiosArchiveAsync(archivePath, candidate, deleteArchiveAfter, cancellationToken)
-                    .ConfigureAwait(false);
+                if (candidate.IsManualBiosArchive)
+                {
+                    return await SaveManualBiosArchiveAsync(archivePath, candidate, deleteArchiveAfter, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                if (candidate.Source is DriverSourceKind.OemOfficial or DriverSourceKind.IntelOfficial or DriverSourceKind.NvidiaOfficial)
+                {
+                    var vendorRes = await TryRunExtractedVendorInstallerAsync(extractDir, candidate, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (vendorRes.HasValue)
+                        return vendorRes.Value;
+                }
             }
 
-            return await ValidateAndInstallInfDirectoryAsync(extractDir, hostArchitecture, cancellationToken)
+            return await ValidateAndInstallInfDirectoryAsync(extractDir, device, hostArchitecture, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -466,6 +522,100 @@ public sealed class DriverInstallerService
                 try { if (File.Exists(archivePath)) File.Delete(archivePath); } catch { }
             }
         }
+    }
+
+    private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)?> TryRunExtractedVendorInstallerAsync(
+        string extractDir,
+        DriverCandidate candidate,
+        CancellationToken cancellationToken)
+    {
+        // 1. Check AsusSetup.ini for an explicit SilentInstallRun command pointing to a signed .exe
+        var asusIni = Directory.EnumerateFiles(extractDir, "AsusSetup.ini", SearchOption.AllDirectories).FirstOrDefault();
+        if (asusIni is not null)
+        {
+            try
+            {
+                var iniDir = Path.GetDirectoryName(asusIni)!;
+                foreach (var line in await File.ReadAllLinesAsync(asusIni, cancellationToken).ConfigureAwait(false))
+                {
+                    var trimmed = line.Trim();
+                    if (trimmed.StartsWith(";") || !trimmed.StartsWith("SilentInstallRun", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var eqIdx = trimmed.IndexOf('=');
+                    if (eqIdx < 0) continue;
+
+                    var cmdLine = trimmed[(eqIdx + 1)..].Trim();
+                    if (string.IsNullOrWhiteSpace(cmdLine)) continue;
+
+                    var parts = cmdLine.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                    var targetExeName = parts[0].Trim('"');
+                    if (!targetExeName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var targetExePath = Path.Combine(iniDir, targetExeName);
+                    if (!File.Exists(targetExePath) || !HasValidAuthenticodeCertificate(targetExePath))
+                        continue;
+
+                    var rawArgs = parts.Length > 1 ? parts[1] : (candidate.SilentInstallArgs ?? "/quiet /norestart");
+                    var argTokens = rawArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    _logger?.Info("Installer", $"Ejecutando instalador OEM (AsusSetup.ini): {targetExePath} {rawArgs}");
+                    var run = await ProcessRunner.RunAsync(
+                        targetExePath,
+                        argTokens,
+                        workingDirectory: iniDir,
+                        timeout: TimeSpan.FromMinutes(15),
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                    var reboot = run.ExitCode == 3010;
+                    var ok = run.ExitCode == 0 || run.ExitCode == 3010;
+                    return (ok, reboot, run.ExitCode, ok
+                        ? (reboot ? "Instalador oficial completado (requiere reiniciar)." : "Instalador oficial completado correctamente.")
+                        : $"El instalador oficial finalizó con código {run.ExitCode}.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Warn("Installer", $"Error leyendo AsusSetup.ini: {ex.Message}");
+            }
+        }
+
+        // 2. Fallback: locate signed Setup*.exe / *Setup*.exe / Install*.exe (prefer inner Setup.exe over AsusSetup.exe wrapper)
+        var signedExes = Directory.EnumerateFiles(extractDir, "*.exe", SearchOption.AllDirectories)
+            .Where(f =>
+            {
+                var name = Path.GetFileName(f);
+                return (name.Contains("setup", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith("install", StringComparison.OrdinalIgnoreCase)) &&
+                       !name.Contains("uninstall", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(f => string.Equals(Path.GetFileName(f), "AsusSetup.exe", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenBy(f => f.Length)
+            .ToList();
+
+        foreach (var exe in signedExes)
+        {
+            if (!HasValidAuthenticodeCertificate(exe))
+                continue;
+
+            var rawArgs = candidate.SilentInstallArgs ?? "/quiet /norestart";
+            var argTokens = rawArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            _logger?.Info("Installer", $"Ejecutando instalador oficial firmado: {exe} {rawArgs}");
+            var run = await ProcessRunner.RunAsync(
+                exe,
+                argTokens,
+                workingDirectory: Path.GetDirectoryName(exe),
+                timeout: TimeSpan.FromMinutes(15),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            var reboot = run.ExitCode == 3010;
+            var ok = run.ExitCode == 0 || run.ExitCode == 3010;
+            return (ok, reboot, run.ExitCode, ok
+                ? (reboot ? "Instalador oficial completado (requiere reiniciar)." : "Instalador oficial completado correctamente.")
+                : $"El instalador oficial finalizó con código {run.ExitCode}.");
+        }
+
+        return null;
     }
 
     private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)> SaveManualBiosArchiveAsync(
@@ -650,8 +800,108 @@ public sealed class DriverInstallerService
         }
     }
 
+    internal static (IReadOnlyList<string> InfPaths, string? PrimaryMatchedInf, string? MatchedDeviceHardwareId) FindMatchingInfsForDevice(
+        string directory,
+        HardwareDevice device,
+        Architecture hostArchitecture)
+    {
+        var allInfs = Directory.EnumerateFiles(directory, "*.inf", SearchOption.AllDirectories).ToList();
+        var compatibleInfs = allInfs
+            .Where(inf => InfParserAndValidator.ValidateFileForArchitecture(inf, hostArchitecture).IsCompatible)
+            .ToList();
+
+        if (compatibleInfs.Count == 0)
+            return ([], null, null);
+
+        var standardInfs = compatibleInfs
+            .Where(inf =>
+            {
+                var fileName = Path.GetFileName(inf);
+                return !inf.Contains("Special Config", StringComparison.OrdinalIgnoreCase) &&
+                       !fileName.Contains("Disable", StringComparison.OrdinalIgnoreCase) &&
+                       !fileName.Contains("Uninstall", StringComparison.OrdinalIgnoreCase);
+            })
+            .ToList();
+
+        var searchPool = standardInfs.Count > 0 ? standardInfs : compatibleInfs;
+
+        // Match exact device.HardwareIds (ordered most specific first) against INF content
+        var matchedHwPairs = new List<(string InfPath, string RawHwId, int PriorityIndex)>();
+        foreach (var inf in searchPool)
+        {
+            string text;
+            try { text = File.ReadAllText(inf); } catch { continue; }
+
+            for (var i = 0; i < device.HardwareIds.Count; i++)
+            {
+                var rawHwId = device.HardwareIds[i];
+                var normHwId = HardwareIdNormalizer.Normalize(rawHwId);
+                if (string.IsNullOrWhiteSpace(normHwId)) continue;
+
+                if (text.Contains(rawHwId, StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains(normHwId, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedHwPairs.Add((inf, rawHwId, i));
+                    break;
+                }
+            }
+        }
+
+        if (matchedHwPairs.Count > 0)
+        {
+            var ordered = matchedHwPairs.OrderBy(p => p.PriorityIndex).ToList();
+            return (
+                ordered.Select(p => p.InfPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                ordered[0].InfPath,
+                ordered[0].RawHwId);
+        }
+
+        // For missing-driver/problem devices only, filter by CompatibleIds without enabling ForceBind
+        if (device.HasProblemOrMissingDriver && device.CompatibleIds.Count > 0)
+        {
+            var compatMatches = new List<string>();
+            foreach (var inf in searchPool)
+            {
+                string text;
+                try { text = File.ReadAllText(inf); } catch { continue; }
+                if (device.CompatibleIds.Any(cid =>
+                    !string.IsNullOrWhiteSpace(cid) &&
+                    (text.Contains(cid, StringComparison.OrdinalIgnoreCase) ||
+                     text.Contains(HardwareIdNormalizer.Normalize(cid), StringComparison.OrdinalIgnoreCase))))
+                {
+                    compatMatches.Add(inf);
+                }
+            }
+
+            if (compatMatches.Count > 0)
+                return (compatMatches, compatMatches[0], null);
+        }
+
+        return (searchPool, null, null);
+    }
+
+    private static string? FindBestMatchedDeviceHardwareId(string infPath, HardwareDevice device)
+    {
+        if (!File.Exists(infPath)) return null;
+        string text;
+        try { text = File.ReadAllText(infPath); } catch { return null; }
+
+        foreach (var rawHwId in device.HardwareIds)
+        {
+            var normHwId = HardwareIdNormalizer.Normalize(rawHwId);
+            if (!string.IsNullOrWhiteSpace(normHwId) &&
+                (text.Contains(rawHwId, StringComparison.OrdinalIgnoreCase) ||
+                 text.Contains(normHwId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return rawHwId;
+            }
+        }
+        return null;
+    }
+
     private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)> ValidateAndInstallInfDirectoryAsync(
         string directory,
+        HardwareDevice device,
         Architecture hostArchitecture,
         CancellationToken cancellationToken)
     {
@@ -659,29 +909,100 @@ public sealed class DriverInstallerService
         if (infFiles.Count == 0)
             return (false, false, -6, "El paquete extraído no contiene ningún archivo .inf.");
 
-        var compatibleInfs = new List<string>();
-        var lastIncompatReason = string.Empty;
-
-        foreach (var inf in infFiles)
+        var matchResult = FindMatchingInfsForDevice(directory, device, hostArchitecture);
+        if (matchResult.InfPaths.Count == 0)
         {
-            var check = InfParserAndValidator.ValidateFileForArchitecture(inf, hostArchitecture);
-            if (check.IsCompatible)
-                compatibleInfs.Add(inf);
-            else
-                lastIncompatReason = check.Reason;
+            var reason = InfParserAndValidator.ValidateFileForArchitecture(infFiles[0], hostArchitecture).Reason;
+            _logger?.Warn("ArchGuard", $"Bloqueado paquete incompatible con {hostArchitecture}: {reason}");
+            return (false, false, -20, reason);
         }
 
-        if (compatibleInfs.Count == 0)
-        {
-            _logger?.Warn("ArchGuard", $"Bloqueado paquete incompatible con {hostArchitecture}: {lastIncompatReason}");
-            return (false, false, -20, lastIncompatReason);
-        }
+        string? subdirsPattern = matchResult.InfPaths.Count > 4
+            ? Path.Combine(directory, "*.inf")
+            : null;
 
-        var pattern = Path.Combine(directory, "*.inf");
-        return await RunPnPUtilInstallAsync(pattern, subdirs: true, cancellationToken).ConfigureAwait(false);
+        return await RunPnPUtilAndBindAsync(
+            matchResult.InfPaths,
+            subdirsPattern,
+            device,
+            matchResult.PrimaryMatchedInf,
+            matchResult.MatchedDeviceHardwareId,
+            cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)> RunPnPUtilInstallAsync(
+    private async Task<(bool Succeeded, bool RebootRequired, int ExitCode, string Message)> RunPnPUtilAndBindAsync(
+        IReadOnlyList<string> infPaths,
+        string? useSubdirsPattern,
+        HardwareDevice device,
+        string? primaryMatchedInf,
+        string? matchedDeviceHardwareId,
+        CancellationToken cancellationToken)
+    {
+        var reboot = false;
+        var lastExitCode = 0;
+        var lastOutput = string.Empty;
+        var anyZeroOrReboot = false;
+
+        if (!string.IsNullOrWhiteSpace(useSubdirsPattern))
+        {
+            var single = await RunPnPUtilSingleAsync(useSubdirsPattern, subdirs: true, cancellationToken).ConfigureAwait(false);
+            lastExitCode = single.ExitCode;
+            lastOutput = single.Output;
+            if (single.ExitCode == 3010) { reboot = true; anyZeroOrReboot = true; }
+            else if (single.ExitCode == 0) { anyZeroOrReboot = true; }
+        }
+        else
+        {
+            foreach (var inf in infPaths)
+            {
+                var single = await RunPnPUtilSingleAsync(inf, subdirs: false, cancellationToken).ConfigureAwait(false);
+                lastExitCode = single.ExitCode;
+                lastOutput = single.Output;
+                if (single.ExitCode == 3010) { reboot = true; anyZeroOrReboot = true; }
+                else if (single.ExitCode == 0) { anyZeroOrReboot = true; }
+                else if (single.ExitCode != 259)
+                {
+                    return (false, reboot, single.ExitCode, $"pnputil devolvió código {single.ExitCode}: {single.Output.Trim()}");
+                }
+            }
+        }
+
+        if (anyZeroOrReboot)
+        {
+            return (true, reboot, reboot ? 3010 : 0,
+                reboot ? "Controlador instalado (requiere reiniciar el equipo)." : "Controlador instalado correctamente.");
+        }
+
+        // pnputil returned 259 (ERROR_NO_MORE_ITEMS): force-bind verified exact Hardware ID match via newdev.dll
+        if (lastExitCode == 259)
+        {
+            if (!string.IsNullOrWhiteSpace(primaryMatchedInf) && !string.IsNullOrWhiteSpace(matchedDeviceHardwareId))
+            {
+                var bind = await Task.Run(
+                    () => NewDevInterop.ForceBindDriverToHardwareId(matchedDeviceHardwareId, primaryMatchedInf),
+                    cancellationToken).ConfigureAwait(false);
+                _logger?.Info("Installer",
+                    $"ForceBind ({matchedDeviceHardwareId} -> {Path.GetFileName(primaryMatchedInf)}): ok={bind.Succeeded} reboot={bind.RebootRequired} err={bind.ErrorCode}");
+
+                if (bind.Succeeded)
+                    return (true, bind.RebootRequired, bind.RebootRequired ? 3010 : 0, bind.Message);
+            }
+
+            var liveVer = PnpDeviceEnumerator.TryQueryLiveDriverVersion(device.InstanceId);
+            if (!string.IsNullOrWhiteSpace(liveVer) &&
+                !string.Equals(liveVer, device.InstalledVersionRaw, StringComparison.OrdinalIgnoreCase))
+            {
+                return (true, false, 0, $"Controlador actualizado a la versión {liveVer}.");
+            }
+
+            return (false, false, 259,
+                "El paquete se añadió al almacén pero Windows mantuvo el controlador actual (prioridad OEM/SUBSYS superior; código 259).");
+        }
+
+        return (false, reboot, lastExitCode, $"pnputil devolvió código {lastExitCode}: {lastOutput.Trim()}");
+    }
+
+    private async Task<(int ExitCode, string Output)> RunPnPUtilSingleAsync(
         string infTarget,
         bool subdirs,
         CancellationToken cancellationToken)
@@ -696,12 +1017,7 @@ public sealed class DriverInstallerService
             timeout: TimeSpan.FromMinutes(5),
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        var reboot = res.ExitCode == 3010;
-        var ok = res.ExitCode == 0 || res.ExitCode == 3010 || res.ExitCode == 259;
         _logger?.Info("PnPUtil", $"pnputil /add-driver {infTarget}: exit={res.ExitCode}");
-
-        return (ok, reboot, res.ExitCode, ok
-            ? (reboot ? "Controlador instalado (requiere reiniciar el equipo)." : "Controlador instalado correctamente.")
-            : $"pnputil devolvió código {res.ExitCode}: {res.StandardOutput.Trim()}");
+        return (res.ExitCode, res.StandardOutput);
     }
 }

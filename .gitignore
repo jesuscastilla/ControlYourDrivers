@@ -6,6 +6,8 @@ artifacts/
 *.cache
 *.log
 *.pdb
+*.pfx
+*.p12
 .vs/
 TestResults/
 dist/

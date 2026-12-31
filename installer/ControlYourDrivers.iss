@@ -14,7 +14,8 @@
 AppId={{9C2E7B10-4D3A-4E8B-B112-8A0F5C9E3D01}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=ControlYourDrivers Contributors
+AppPublisher=DiploTech | jesuscastilla
+AppPublisherURL=https://www.diplotech.es
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 LicenseFile=..\LICENSE

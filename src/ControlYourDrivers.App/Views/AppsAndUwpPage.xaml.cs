@@ -195,6 +195,7 @@ public sealed partial class AppsAndUwpPage : Page
             AppsProgressBar.IsIndeterminate = p.IsIndeterminate;
             AppsProgressBar.Value = p.Percent ?? 0;
             AppsProgressPct.Text = p.PercentText;
+            App.State.ReportGlobalProgress(p);
         }));
 
     private void SetBusy(bool busy)
@@ -212,6 +213,11 @@ public sealed partial class AppsAndUwpPage : Page
             AppsProgressBar.IsIndeterminate = true;
             AppsProgressBar.Value = 0;
             AppsProgressPct.Text = string.Empty;
+            App.State.BeginGlobalOperation("Procesando programas y aplicaciones UWP...", indeterminate: true);
+        }
+        else
+        {
+            App.State.EndGlobalOperation();
         }
         RefreshSelectedCounter();
     }

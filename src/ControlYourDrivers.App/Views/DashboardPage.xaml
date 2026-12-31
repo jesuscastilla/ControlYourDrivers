@@ -54,14 +54,19 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ProgressBar x:Name="HeroProgressBar"
-                                         Grid.Column="0"
-                                         Minimum="0"
-                                         Maximum="100"
-                                         Height="6"
-                                         CornerRadius="3"
-                                         Foreground="{StaticResource LiveAccentBrush}"
-                                         VerticalAlignment="Center" />
+                            <Border Grid.Column="0"
+                                    Height="8"
+                                    CornerRadius="4"
+                                    Background="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                                    VerticalAlignment="Center">
+                                <ProgressBar x:Name="HeroProgressBar"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Height="8"
+                                             CornerRadius="4"
+                                             Foreground="{StaticResource LiveAccentBrush}"
+                                             Background="Transparent" />
+                            </Border>
                             <TextBlock x:Name="HeroProgressPct"
                                        Grid.Column="1"
                                        FontSize="12"
@@ -142,14 +147,28 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <ToggleSwitch x:Name="RestorePointToggle"
                                   Grid.Column="0"
                                   Toggled="RestorePointToggle_Toggled" />
 
+                    <HyperlinkButton Grid.Column="1"
+                                     NavigateUri="https://www.diplotech.es"
+                                     Padding="10,6"
+                                     VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE774;" FontSize="13" Foreground="{StaticResource LiveAccentTextBrush}" />
+                            <TextBlock Text="DiploTech | diplotech.es"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource LiveAccentTextBrush}" />
+                        </StackPanel>
+                    </HyperlinkButton>
+
                     <Button x:Name="ViewDriversBtn"
-                            Grid.Column="1"
+                            Grid.Column="2"
                             VerticalAlignment="Center"
                             Click="ViewDriversBtn_Click" />
                 </Grid>

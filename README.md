@@ -1,86 +1,195 @@
-# ControlYourDrivers
+<div align="center">
+  <img src="src/ControlYourDrivers.App/Assets/AppIcon.png" alt="Icono de ControlYourDrivers" width="132" />
+  <h1>ControlYourDrivers</h1>
+  <p><strong>Controla los controladores de Windows desde una sola aplicación.</strong></p>
+  <p>Proyecto de <strong>DiploTech</strong> · Jesús Castilla</p>
+  <p>
+    <img alt=".NET 11" src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white" />
+    <img alt="WinUI 3" src="https://img.shields.io/badge/WinUI-3-0078D4?logo=windows&logoColor=white" />
+    <img alt="Windows x64 y ARM64" src="https://img.shields.io/badge/Windows-x64%20%2F%20ARM64-0078D4?logo=windows&logoColor=white" />
+    <img alt="GPLv3" src="https://img.shields.io/badge/licencia-GPLv3-green.svg" />
+  </p>
+</div>
 
-Aplicación de escritorio de código libre (**GNU GPLv3**) para **Windows 10 (1809+) y Windows 11** (`x64` y **Windows on ARM64**) construida con **C# / .NET 11 / WinUI 3 (Unpackaged)** que actualiza controladores a la última versión usando el **color de acento de Windows en tiempo real** sobre superficies **Mica** (Win11) y **Desktop Acrylic** (Win10).
+ControlYourDrivers es una aplicación de escritorio para buscar, comparar, instalar y administrar controladores en Windows. Reúne fuentes de Microsoft y fabricantes, comprueba la arquitectura de los archivos INF y ofrece herramientas para crear copias de seguridad y revertir cambios.
 
-> **English summary:** Free and open-source (**GPLv3**) Windows 10/11 (`x64` & `ARM64`) driver updater built with **WinUI 3 + .NET 11**, live Windows accent color theming (Mica / Desktop Acrylic), parallel 5-source driver index scanning, strict `NTAMD64`/`NTARM64` INF validation, automatic Restore Points, backups, native `DiRollbackDriver` rollback, Driver Store cleaner, zero telemetry, and zero background daemons.
+La interfaz está disponible en español e inglés, adapta su color al acento de Windows y usa Mica en Windows 11 o Acrylic en Windows 10.
 
----
+## Funciones
 
-## Características / Features
+- **Búsqueda en varias fuentes:** Windows Update, Microsoft Update Catalog, índices de Snappy Driver Installer Origin (SDIO), Intel DSA, NVIDIA y catálogos de fabricantes como ASUS, Lenovo, Dell y HP.
+- **Validación de compatibilidad:** comprueba los identificadores de hardware y la arquitectura `x64` o `ARM64` indicada por el INF antes de instalar.
+- **Administración de controladores:** punto de restauración, exportación de copias de seguridad, instalación, rollback nativo de Windows y limpieza del Driver Store.
+- **Programas y aplicaciones:** consulta de actualizaciones Win32 mediante WinGet, inventario de apps UWP/Store y acceso al escaneo nativo de Microsoft Store.
+- **Informes:** exportación de diagnósticos en HTML, JSON y TXT, además de paquetes ZIP de logs.
+- **Sin telemetría ni servicio residente:** los datos de configuración e historial se guardan localmente. Para buscar controladores, la app se comunica con las fuentes configuradas y puede consultar identificadores de hardware a esos proveedores.
 
-- **WinUI 3 nativo con color de acento en vivo:** escucha `UISettings.ColorValuesChanged` y actualiza tarjetas Hero, badges, bordes activos y barra de título en caliente sin reiniciar.
-- **8 ecosistemas de índices en paralelo (`IDriverIndexProvider`):**
-  1. **Windows Update Agent (`WUA` COM):** controladores automáticos y opcionales.
-  2. **Microsoft Update Catalog:** búsqueda HTTP por `Hardware ID` progresivo (tabla real `ctl00_catalogBody_updateMatches`) con fallback automático a ID base y descarga directa de paquetes `.cab`.
-  3. **Snappy Driver Installer Origin (`SDIO` — 110 DriverPacks):** descarga automática de los 110 archivos de índice `DP_*.bin` al abrir la app por primera vez vía HTTPS WebSeed, matching headless (`{matcher_print}`) y descarga selectiva por WebSeed o **`MonoTorrent`** en puerto efímero (sin chocar con Hyper-V). Activo solo en `x64`.
-  4. **Intel® DSA Oficial (`dsadata.intel.com`):** ZIP oficial diario con `DetectionValues` (comodines `*`), URLs directas `downloadmirror.intel.com` y verificación SHA-1.
-  5. **NVIDIA Oficial (`gfwsl.geforce.com`):** consulta WHQL para GPUs GeForce/Studio `VEN_10DE` con conversión exacta WDDM ↔ versión pública NVIDIA.
-  6. **Catálogos Oficiales OEM (ASUS / Lenovo / Dell / HP):** soporte de placas base de sobremesa (`Win32_BaseBoard`) y portátiles `x64`/`ARM64` (incluyendo API JSON oficial de ASUS con verificación SHA-256).
-  7. **Carpetas locales (`.inf`/`.zip`/`.7z`) e índices JSON abiertos.**
-- **Seguridad y Reversión:**
-  - Guardia estricta de arquitectura (`NTAMD64` vs `NTARM64`) antes de ejecutar `pnputil`.
-  - Cápsulas **Firmware / BIOS UEFI** separadas y **desmarcadas por defecto**.
-  - Aviso y enlace oficial para GPUs dedicadas (NVIDIA / AMD / Intel Arc).
-  - Punto de Restauración automático (`SRSetRestorePointW`), backups selectivos/completos (`pnputil /export-driver`), reversión rápida nativa (`DiRollbackDriver`) y limpiador de **Windows Driver Store** sin `/force`.
-- **Bilingüe en vivo:** Español (`es-ES`) e Inglés (`en-US`).
-- **Programas Win32 y Apps UWP / Microsoft Store:** apartado dedicado (`AppsAndUwpPage`) que combina `winget upgrade` (Win32 + `msstore`, incluyendo `--include-unknown` y tablas de destino explícito), inventario de apps UWP/Store con detección de utilidades compañeras de hardware (*Realtek Audio Control*, *Samsung Magician*, *Intel/NVIDIA*) y disparo directo del escaneo nativo de Microsoft Store (`MDM_EnterpriseModernAppManagement_AppManagement01.UpdateScanMethod`).
-- **Informes y Diagnóstico:** exportación HTML (inyectando el color de acento actual), JSON, TXT y ZIP de logs.
+> La instalación, copia de seguridad, reversión y limpieza de controladores requieren permisos de administrador. Windows muestra UAC al abrir la aplicación.
 
----
+## Compatibilidad
 
-## Esquema de Índices JSON Personalizados / Custom JSON Index Schema
+| Elemento | Soporte |
+| --- | --- |
+| Sistema | Windows 10 (1809 o posterior) y Windows 11 |
+| Arquitecturas | x64 y ARM64 |
+| Tecnología | C#, .NET 11 y WinUI 3 |
+| Idiomas de la app | Español e inglés |
+| Licencia | GNU GPLv3 |
+
+El proveedor SDIO está habilitado únicamente en x64. La disponibilidad de controladores depende del hardware, de la arquitectura y de las fuentes consultadas.
+
+## Empezar
+
+### Requisitos para compilar
+
+- Windows 10/11.
+- .NET 11 SDK.
+- Windows SDK y las herramientas de WinUI 3; Visual Studio es opcional si compilas desde la CLI.
+- Inno Setup 6 solo para generar el instalador EXE.
+
+Clona o descarga este repositorio y ejecuta:
+
+```powershell
+dotnet restore ControlYourDrivers.sln
+dotnet build src/ControlYourDrivers.App/ControlYourDrivers.App.csproj -c Release -p:Platform=x64
+```
+
+### Publicación local
+
+Los siguientes comandos generan carpetas autocontenidas para Windows x64 y Windows ARM64:
+
+```powershell
+dotnet publish src/ControlYourDrivers.App/ControlYourDrivers.App.csproj `
+  -c Release -r win-x64 -p:Platform=x64 -p:SelfContained=true -o artifacts/win-x64
+
+dotnet publish src/ControlYourDrivers.App/ControlYourDrivers.App.csproj `
+  -c Release -r win-arm64 -p:Platform=ARM64 -p:SelfContained=true -o artifacts/win-arm64
+```
+
+Para crear un instalador con Inno Setup 6:
+
+```powershell
+iscc /DArch=x64 /DAppVersion=1.0.0 installer/ControlYourDrivers.iss
+iscc /DArch=arm64 /DAppVersion=1.0.0 installer/ControlYourDrivers.iss
+```
+
+Los instaladores aparecen en `dist/`. Estos comandos de desarrollo **no firman** los ejecutables y no producen un instalador listo para Microsoft Store.
+
+Para ejecutar las pruebas xUnit:
+
+```powershell
+dotnet test --solution ControlYourDrivers.sln -c Release -p:Platform=x64
+```
+
+## Publicar en Microsoft Store
+
+### Formato preparado: instalador EXE
+
+La aplicación necesita permisos de administrador para instalar y revertir controladores. La vía preparada aquí es enviar instaladores **EXE/MSI en Partner Center**; Microsoft acepta este formato y permite un aviso UAC durante la instalación. El instalador debe ejecutarse en silencio, ser autónomo y estar firmado con un certificado de firma de código cuya cadena llegue a una CA del Microsoft Trusted Root Program. La certificación final también revisa cómo se comporta la app cuando solicita elevación.
+
+El script [`installer/Build-StoreInstaller.ps1`](installer/Build-StoreInstaller.ps1) publica las dos arquitecturas como apps autocontenidas, firma todos los archivos PE y genera los instaladores. La certificación y publicación final siguen dependiendo de Microsoft.
+
+### 1. Prepara la firma
+
+Obtén un certificado de firma de código válido para distribuir aplicaciones Windows. La cadena debe llegar a una autoridad certificadora del [Microsoft Trusted Root Program](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msi/app-package-requirements). El certificado tiene que permitir la firma de código y conservar su clave privada.
+
+Importa el `.pfx` en el almacén del usuario actual. PowerShell te pide la contraseña sin guardarla en el repositorio:
+
+```powershell
+$certPassword = Read-Host 'Contraseña del certificado PFX' -AsSecureString
+Import-PfxCertificate `
+  -FilePath 'C:\ruta\al\certificado.pfx' `
+  -CertStoreLocation Cert:\CurrentUser\My `
+  -Password $certPassword
+```
+
+Localiza el thumbprint del certificado que tiene la clave privada:
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My |
+  Where-Object HasPrivateKey |
+  Select-Object Subject, Thumbprint, NotAfter
+```
+
+No subas el `.pfx` ni su contraseña al repositorio ni a un artefacto de compilación. El script firma usando el almacén de certificados y no exporta la clave.
+
+### 2. Genera los instaladores firmados
+
+Desde la raíz del repositorio, ejecuta el script con la versión y el thumbprint:
+
+```powershell
+.\installer\Build-StoreInstaller.ps1 `
+  -Version '1.0.0' `
+  -CertificateThumbprint 'THUMBPRINT_DE_40_CARACTERES'
+```
+
+El script publica `win-x64` y `win-arm64`, firma y verifica todos los ejecutables y bibliotecas PE, y crea estos instaladores en `dist/`:
+
+- `ControlYourDrivers-Setup-x64-v1.0.0.exe`
+- `ControlYourDrivers-Setup-arm64-v1.0.0.exe`
+
+Actualiza la versión en cada publicación. El equipo necesita .NET 11 SDK, Windows SDK (para `signtool.exe`) e Inno Setup 6.
+
+### 3. Publica los archivos en una URL estable
+
+Descarga ambos EXE y hospédalos en una URL HTTPS directa y versionada bajo infraestructura o CDN que controles. Por ejemplo:
+
+```text
+https://www.diplotech.es/downloads/ControlYourDrivers/1.0.0/ControlYourDrivers-Setup-x64-v1.0.0.exe
+https://www.diplotech.es/downloads/ControlYourDrivers/1.0.0/ControlYourDrivers-Setup-arm64-v1.0.0.exe
+```
+
+No reemplaces un archivo que ya hayas enviado a certificación. Cada actualización debe usar una URL versionada nueva y sus binarios firmados correspondientes.
+
+### 4. Crea la ficha en Partner Center
+
+1. Registra una cuenta de desarrollador en [Partner Center](https://partner.microsoft.com/dashboard) con los datos legales reales de la persona o empresa que publica.
+2. Reserva el nombre **ControlYourDrivers** y crea el producto de tipo **EXE/MSI**.
+3. En **Packages**, añade un paquete para `x64` y otro para `arm64`, con sus URL HTTPS correspondientes.
+4. Indica los parámetros de instalación silenciosa de Inno Setup: `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`.
+5. Completa disponibilidad, categoría, clasificación por edades y requisitos del sistema.
+6. Prepara la ficha en español e inglés, añade capturas reales de la app, información de soporte y una política de privacidad pública.
+7. Guarda el borrador y envíalo a certificación. Revisa el informe de Microsoft y corrige cualquier requisito que señale.
+
+Consulta también la guía de [creación de envíos EXE/MSI](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msi/create-app-submission), los [requisitos del instalador](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msi/app-package-requirements) y el flujo para [cargar paquetes](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msi/upload-app-packages).
+
+Microsoft exige que el instalador de tipo EXE sea autónomo y no descargue componentes durante la instalación. El instalador de este proyecto incluye los archivos publicados por .NET. Las consultas de índices y descargas de controladores se realizan desde la aplicación después de instalarla.
+
+### Nota sobre MSIX
+
+El proyecto usa WinUI 3 **unpackaged** y no genera actualmente un paquete MSIX. Convertirlo a MSIX requiere una identidad de paquete y el permiso restringido `allowElevation`, porque el ejecutable solicita elevación. Microsoft revisa esa capacidad con criterios estrictos; antes de invertir en la conversión, consulta el procedimiento y solicita preaprobación a `reportapp@microsoft.com` como indica la [documentación de capacidades restringidas](https://learn.microsoft.com/windows/apps/package-and-deploy/app-capability-declarations#elevation). Si se aprueba, el empaquetado MSIX de un solo proyecto se describe en [Package your app using single-project MSIX](https://learn.microsoft.com/windows/apps/windows-app-sdk/single-project-msix).
+
+## Índice JSON personalizado
+
+La app acepta índices JSON comunitarios con este formato:
 
 ```json
 {
   "schemaVersion": 1,
-  "indexName": "Mi Indice Comunitario",
+  "indexName": "Mi índice",
   "drivers": [
     {
       "hardwareIds": ["PCI\\VEN_8086&DEV_7A4C"],
       "architecture": "x64",
       "version": "1.2.3.4",
       "driverDate": "2026-10-15",
-      "title": "Intel Ethernet Controller",
-      "provider": "Intel",
+      "title": "Controlador Ethernet",
+      "provider": "Fabricante",
       "isWhql": true,
-      "downloadUrl": "https://example.org/drivers/intel-nic.zip",
-      "sha256": "0123456789abcdef...",
+      "downloadUrl": "https://example.org/driver.zip",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "sizeBytes": 4194304
     }
   ]
 }
 ```
 
-Valores admitidos para `architecture`: `"x64"`, `"arm64"`, `"any"`.
+`architecture` admite `x64`, `arm64` o `any`. Usa fuentes de confianza y publica hashes SHA-256 correctos para los archivos.
 
----
+## Empresa y créditos
 
-## Compilación / Build
+**DiploTech — Jesús Castilla** · [diplotech.es](https://www.diplotech.es)
 
-Requiere **.NET 11 SDK** en Windows 10/11:
+## Licencia
 
-```powershell
-# Pruebas unitarias (xUnit v3 / Microsoft.Testing.Platform)
-dotnet test --solution ControlYourDrivers.sln -c Release -p:Platform=x64
-
-# Publicación portable x64 (Windows App SDK embebido)
-dotnet publish src/ControlYourDrivers.App/ControlYourDrivers.App.csproj -c Release -r win-x64 -p:Platform=x64 -o artifacts/win-x64
-
-# Publicación portable ARM64 (Windows on ARM)
-dotnet publish src/ControlYourDrivers.App/ControlYourDrivers.App.csproj -c Release -r win-arm64 -p:Platform=ARM64 -o artifacts/win-arm64
-```
-
-Para compilar instaladores clásicos con Inno Setup 6:
-
-```powershell
-iscc /DArch=x64 installer/ControlYourDrivers.iss
-iscc /DArch=arm64 installer/ControlYourDrivers.iss
-```
-
-## Autor y Créditos / Author & Credits
-
-Desarrollado por **Jesús Castilla** — [**DiploTech**](https://www.diplotech.es) (`https://www.diplotech.es`).
-
-## Licencia / License
-
-Distribuido bajo licencia **GNU General Public License v3.0 (GPLv3)**. Ver [LICENSE](LICENSE).
+ControlYourDrivers se distribuye bajo **GNU General Public License v3.0 o posterior**. Consulta [LICENSE](LICENSE).

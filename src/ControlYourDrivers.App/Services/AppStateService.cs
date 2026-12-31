@@ -35,6 +35,11 @@ public sealed partial class AppStateService : ObservableObject
     [ObservableProperty] public partial bool RebootRecommended { get; set; }
     [ObservableProperty] public partial int PendingUpdatesBadgeCount { get; set; }
     [ObservableProperty] public partial int PendingAppUpdatesBadgeCount { get; set; }
+    [ObservableProperty] public partial bool IsGlobalOperationActive { get; set; }
+    [ObservableProperty] public partial string GlobalOperationMessage { get; set; } = string.Empty;
+    [ObservableProperty] public partial double GlobalProgressValue { get; set; }
+    [ObservableProperty] public partial bool IsGlobalProgressIndeterminate { get; set; } = true;
+    [ObservableProperty] public partial string GlobalProgressPercentText { get; set; } = string.Empty;
 
     public event EventHandler? ScanCompleted;
     public event EventHandler? SoftwareScanCompleted;
@@ -141,4 +146,29 @@ public sealed partial class AppStateService : ObservableObject
     }
 
     public void RequestNavigateToDrivers() => NavigateToDriversRequested?.Invoke(this, EventArgs.Empty);
+
+    public void BeginGlobalOperation(string message, bool indeterminate = true)
+    {
+        GlobalOperationMessage = message;
+        IsGlobalProgressIndeterminate = indeterminate;
+        GlobalProgressValue = 0;
+        GlobalProgressPercentText = indeterminate ? string.Empty : "0%";
+        IsGlobalOperationActive = true;
+    }
+
+    public void ReportGlobalProgress(OperationProgress progress)
+    {
+        GlobalOperationMessage = progress.Message;
+        IsGlobalProgressIndeterminate = progress.IsIndeterminate;
+        GlobalProgressValue = progress.Percent ?? 0;
+        GlobalProgressPercentText = progress.PercentText;
+        if (!IsGlobalOperationActive)
+            IsGlobalOperationActive = true;
+    }
+
+    public void EndGlobalOperation()
+    {
+        IsGlobalOperationActive = false;
+        GlobalProgressPercentText = string.Empty;
+    }
 }

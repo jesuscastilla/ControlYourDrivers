@@ -140,6 +140,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             IsProgressIndeterminate = p.IsIndeterminate;
             ProgressValue = p.Percent ?? 0;
             ProgressPercentText = p.PercentText;
+            State.ReportGlobalProgress(p);
         });
 
     public async Task InitializeAsync()
@@ -167,6 +168,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 ProgressPercentText = string.Empty;
                 OnPropertyChanged(nameof(IsBusy));
                 StatusText = "Primera ejecución: descargando índices SDIO (~110 DriverPacks)...";
+                State.BeginGlobalOperation(StatusText, indeterminate: true);
                 try
                 {
                     var opProgress = CreateOperationProgress();
@@ -183,6 +185,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 }
                 finally
                 {
+                    State.EndGlobalOperation();
                     IsScanning = false;
                     OnPropertyChanged(nameof(IsBusy));
                     _cts?.Dispose();
@@ -219,6 +222,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         ProgressValue = 0;
         ProgressPercentText = string.Empty;
         OnPropertyChanged(nameof(IsBusy));
+        State.BeginGlobalOperation("Escaneando hardware e índices...", indeterminate: true);
         var opProgress = CreateOperationProgress();
 
         try
@@ -238,6 +242,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         finally
         {
+            State.EndGlobalOperation();
             IsScanning = false;
             OnPropertyChanged(nameof(IsBusy));
             _cts?.Dispose();
@@ -266,6 +271,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         ProgressValue = 0;
         ProgressPercentText = "0%";
         OnPropertyChanged(nameof(IsBusy));
+        State.BeginGlobalOperation($"Preparando instalación de {selected.Count} controladores...", indeterminate: false);
         var opProgress = CreateOperationProgress();
 
         try
@@ -291,6 +297,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         finally
         {
+            State.EndGlobalOperation();
             IsInstalling = false;
             OnPropertyChanged(nameof(IsBusy));
             _cts?.Dispose();

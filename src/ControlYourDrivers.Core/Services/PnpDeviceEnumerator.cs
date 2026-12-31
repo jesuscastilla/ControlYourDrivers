@@ -197,6 +197,27 @@ public sealed class PnpDeviceEnumerator : IPnpDeviceEnumerator
         return Array.Empty<string>();
     }
 
+    public static string? TryQueryLiveDriverVersion(string deviceInstanceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceInstanceId))
+            return null;
+
+        try
+        {
+            var escaped = deviceInstanceId.Replace(@"\", @"\\").Replace("'", @"\'");
+            using var searcher = new ManagementObjectSearcher(
+                $"SELECT DriverVersion FROM Win32_PnPSignedDriver WHERE DeviceID = '{escaped}'");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var ver = obj["DriverVersion"]?.ToString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(ver))
+                    return ver;
+            }
+        }
+        catch { /* Non-fatal live verification helper */ }
+        return null;
+    }
+
     private static DateOnly? ParseWmiDate(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

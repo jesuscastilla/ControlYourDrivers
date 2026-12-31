@@ -35,3 +35,15 @@
 - **Tipo:** API / Arquitectura
 - **Cambio:** Migrado `SdioHeadlessProvider` al layout nativo online de SDIO (`drpdir drivers` + `indexes\SDIO\_DP_*.bin`, sin `stub_drivers` ni truncado de nombres de paquete), añadido `LoadTorrentCompat` para cargar el torrent híbrido BEP-52 `SDIO_Update.torrent` en `MonoTorrent 3.0.2` conservando el `InfoHash` SHA-1 v1 auténtico, filtrado de flags hexadecimales `WORSE_MATCH`/`INVALID`/`OLDER`/`DUP` en `{matcher_print}`, validación real de cabecera `.7z` (`IsValidFullSevenZipPack` en lugar de `> 64 KB`), fallback de extracción con `tar.exe`, limpieza garantizada de `p2p-*`/`.part` y reutilización por lote + instalación de `.inf` exacto en `DriverInstallerService`.
 - **Impacto:** `ControlYourDrivers.Core` y `ControlYourDrivers.Tests`.
+
+## [31-12-2026] — Barra de título `DiploTech | jesuscastilla`, progreso global y vinculación PnP real (`ForceBind`)
+
+- **Tipo:** Vista / API / Arquitectura
+- **Cambio:** Añadidos badge `"DiploTech | jesuscastilla"` y acceso directo clicable `diplotech.es` (fuera de `SetTitleBar` para evitar captura de clics) en `MainWindow.xaml`, enlace adicional en `DashboardPage`, créditos actualizados en `LocalizationService` e instalador Inno Setup (`ControlYourDrivers.iss`); creado banner global de progreso en `MainWindow` (`AppStateService.BeginGlobalOperation`/`ReportGlobalProgress`/`EndGlobalOperation`), pistas de alto contraste (`8 px`) en todas las vistas y botón `"Actualizar seleccionados"` en `DriversPage`; añadidos `NewDevInterop.ForceBindDriverToHardwareId` (`UpdateDriverForPlugAndPlayDevicesW`), `PnpDeviceEnumerator.TryQueryLiveDriverVersion`, selección exacta de `.inf` excluyendo `Special Configs`/`Disable`, ejecución directa de instaladores NVIDIA `.exe` y soporte `AsusSetup.ini`/`Setup*.exe` firmados en `DriverInstallerService`.
+- **Impacto:** `ControlYourDrivers.Core`, `ControlYourDrivers.App`, `ControlYourDrivers.Tests` e `installer/ControlYourDrivers.iss`.
+
+## [31-12-2026] — Preparación de publicación Microsoft Store (EXE firmado)
+
+- **Tipo:** Configuración / Distribución / Documentación
+- **Cambio:** Publicación autocontenida para x64 y ARM64, versión del instalador derivada de tags `v*`, script local `installer/Build-StoreInstaller.ps1` para firmar y verificar todos los PE con certificado del almacén de usuario, protección `.pfx`/`.p12` en `.gitignore`, metadatos `Company`/`Authors` alineados con DiploTech y Jesús Castilla, y README con pasos de Partner Center y requisitos de firma/URLs.
+- **Impacto:** `.github/workflows/build-release.yml`, `installer/Build-StoreInstaller.ps1`, `Directory.Build.props`, `.gitignore` y `README.md`.

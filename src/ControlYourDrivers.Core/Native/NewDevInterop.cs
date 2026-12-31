@@ -10,6 +10,8 @@ public static class NewDevInterop
     private const uint DIGCF_ALLCLASSES = 0x00000004;
     private const uint DIGCF_PRESENT = 0x00000002;
     private const uint ROLLBACK_FLAG_NO_UI = 0x00000001;
+    private const uint INSTALLFLAG_FORCE = 0x00000001;
+    private const uint INSTALLFLAG_NONINTERACTIVE = 0x00000004;
     private const int ERROR_NO_MORE_ITEMS = 259;
     private static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
 
@@ -47,6 +49,39 @@ public static class NewDevInterop
         IntPtr hwndParent,
         uint flags,
         out bool needReboot);
+
+    [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UpdateDriverForPlugAndPlayDevicesW(
+        IntPtr hwndParent,
+        string hardwareId,
+        string fullInfPath,
+        uint installFlags,
+        [MarshalAs(UnmanagedType.Bool)] out bool rebootRequired);
+
+    public static RollbackDriverResult ForceBindDriverToHardwareId(string hardwareId, string fullInfPath)
+    {
+        if (string.IsNullOrWhiteSpace(hardwareId))
+            return new RollbackDriverResult(false, false, -1, "Hardware ID vacío.");
+        if (string.IsNullOrWhiteSpace(fullInfPath) || !File.Exists(fullInfPath))
+            return new RollbackDriverResult(false, false, -2, "Archivo .inf no encontrado.");
+
+        var resolvedInf = Path.GetFullPath(fullInfPath);
+        if (UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, resolvedInf, INSTALLFLAG_FORCE | INSTALLFLAG_NONINTERACTIVE, out var needReboot) ||
+            UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, resolvedInf, INSTALLFLAG_FORCE, out needReboot))
+        {
+            return new RollbackDriverResult(
+                true,
+                needReboot,
+                0,
+                needReboot
+                    ? "Controlador vinculado e instalado (requiere reiniciar)."
+                    : "Controlador vinculado e instalado correctamente.");
+        }
+
+        var err = Marshal.GetLastWin32Error();
+        return new RollbackDriverResult(false, false, err, new Win32Exception(err).Message);
+    }
 
     public static RollbackDriverResult RollbackDeviceDriver(string deviceInstanceId)
     {

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ControlYourDrivers.App.Views;
 using Microsoft.UI.Xaml;
@@ -73,6 +74,32 @@ public sealed partial class MainWindow : Window
                 AppUpdatesBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
             });
         }
+        else if (e.PropertyName is nameof(App.State.IsGlobalOperationActive)
+                 or nameof(App.State.GlobalOperationMessage)
+                 or nameof(App.State.GlobalProgressValue)
+                 or nameof(App.State.IsGlobalProgressIndeterminate)
+                 or nameof(App.State.GlobalProgressPercentText))
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                var active = App.State.IsGlobalOperationActive;
+                GlobalProgressBanner.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                GlobalProgressRing.IsActive = active;
+                GlobalProgressMsgText.Text = App.State.GlobalOperationMessage;
+                GlobalProgressPctText.Text = App.State.GlobalProgressPercentText;
+                GlobalProgressBar.IsIndeterminate = App.State.IsGlobalProgressIndeterminate;
+                GlobalProgressBar.Value = App.State.GlobalProgressValue;
+            });
+        }
+    }
+
+    private void TitleWebBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://www.diplotech.es") { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

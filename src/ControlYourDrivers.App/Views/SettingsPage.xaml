@@ -58,13 +58,19 @@
                         <Button x:Name="SdioDownloadBtn" Style="{StaticResource AccentButtonStyle}" Click="SdioDownloadBtn_Click" />
                         <Button x:Name="SdioBrowseBtn" Click="SdioBrowseBtn_Click" />
                     </StackPanel>
-                    <ProgressBar x:Name="SdioSyncProgressBar"
-                                 Minimum="0"
-                                 Maximum="100"
-                                 Height="6"
-                                 CornerRadius="3"
-                                 Foreground="{StaticResource LiveAccentBrush}"
-                                 Visibility="Collapsed" />
+                    <Border x:Name="SdioSyncProgressTrack"
+                            Height="8"
+                            CornerRadius="4"
+                            Background="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                            Visibility="Collapsed">
+                        <ProgressBar x:Name="SdioSyncProgressBar"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Height="8"
+                                     CornerRadius="4"
+                                     Foreground="{StaticResource LiveAccentBrush}"
+                                     Background="Transparent" />
+                    </Border>
 
                     <MenuFlyoutSeparator Margin="0,4" />
 

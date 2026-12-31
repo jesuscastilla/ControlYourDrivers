@@ -136,14 +136,16 @@ public sealed partial class SettingsPage : Page
     private async void SdioDownloadBtn_Click(object sender, RoutedEventArgs e)
     {
         SdioDownloadBtn.IsEnabled = false;
-        SdioSyncProgressBar.Visibility = Visibility.Visible;
+        SdioSyncProgressTrack.Visibility = Visibility.Visible;
         SdioSyncProgressBar.IsIndeterminate = true;
         SdioSyncProgressBar.Value = 0;
+        App.State.BeginGlobalOperation("Sincronizando motor e índices SDIO...", indeterminate: true);
 
         var opProgress = new Progress<OperationProgress>(p => DispatcherQueue.TryEnqueue(() =>
         {
             SdioSyncProgressBar.IsIndeterminate = p.IsIndeterminate;
             SdioSyncProgressBar.Value = p.Percent ?? 0;
+            App.State.ReportGlobalProgress(p);
             ShowStatus(string.IsNullOrEmpty(p.PercentText) ? p.Message : $"{p.Message} ({p.PercentText})", InfoBarSeverity.Informational);
         }));
 
@@ -159,7 +161,8 @@ public sealed partial class SettingsPage : Page
         }
         finally
         {
-            SdioSyncProgressBar.Visibility = Visibility.Collapsed;
+            App.State.EndGlobalOperation();
+            SdioSyncProgressTrack.Visibility = Visibility.Collapsed;
             SdioDownloadBtn.IsEnabled = true;
         }
     }
