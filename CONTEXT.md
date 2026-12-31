@@ -42,6 +42,12 @@
 - **Cambio:** Añadidos badge `"DiploTech | jesuscastilla"` y acceso directo clicable `diplotech.es` (fuera de `SetTitleBar` para evitar captura de clics) en `MainWindow.xaml`, enlace adicional en `DashboardPage`, créditos actualizados en `LocalizationService` e instalador Inno Setup (`ControlYourDrivers.iss`); creado banner global de progreso en `MainWindow` (`AppStateService.BeginGlobalOperation`/`ReportGlobalProgress`/`EndGlobalOperation`), pistas de alto contraste (`8 px`) en todas las vistas y botón `"Actualizar seleccionados"` en `DriversPage`; añadidos `NewDevInterop.ForceBindDriverToHardwareId` (`UpdateDriverForPlugAndPlayDevicesW`), `PnpDeviceEnumerator.TryQueryLiveDriverVersion`, selección exacta de `.inf` excluyendo `Special Configs`/`Disable`, ejecución directa de instaladores NVIDIA `.exe` y soporte `AsusSetup.ini`/`Setup*.exe` firmados en `DriverInstallerService`.
 - **Impacto:** `ControlYourDrivers.Core`, `ControlYourDrivers.App`, `ControlYourDrivers.Tests` e `installer/ControlYourDrivers.iss`.
 
+## [31-12-2026] — Navaja Suiza DiploTech (22 herramientas universales + comandos personalizados `.bat`/`.ps1`)
+
+- **Tipo:** Vista / API / Arquitectura
+- **Cambio:** Añadidos modelos `TechnicianModels.cs`, persistencia de `custom-commands.json` y carpetas `TechnicianBackups`/`Quarantine`/`TechnicianReports` en `SettingsAndHistoryStore`, `ProcessRunner.RunStreamingAsync` con limpieza UTF-16 (`\0`), codificación OEM española, extracción de `%` y cierre de `stdin` para `.bat` con `pause`, y servicio `TechnicianSwissKnifeService` con 22 herramientas generalizadas (Mantenimiento Integral 4 fases, Pack de Respaldo Paso 0, `cleanmgr /sagerun:64`, temporales/CrashDumps/WER/D3DSCache, cuarentena reversible con manifiesto y restaurador, auditoría OneDrive/archivos grandes, `DISM`/`SFC`/`WU reset`, SMART, `TRIM`/`defrag`, `CHKDSK`, `pagefile.sys`, compactación WSL `ext4.vhdx`, PnP fantasma seguros, tareas/Run huérfanos, red/DNS, saneamiento `PATH`/`JAVA_HOME` `REG_EXPAND_SZ` + `WM_SETTINGCHANGE`, cachés dev) e importación/exportación JSON de comandos personalizados. Integrada vista `SwissKnifePage` con modo Simulación, consola en vivo, informe `.txt` y entrada en `NavigationView`.
+- **Impacto:** `ControlYourDrivers.Core`, `ControlYourDrivers.App`, `ControlYourDrivers.Tests` y `README.md`.
+
 ## [31-12-2026] — Preparación de publicación Microsoft Store (EXE firmado)
 
 - **Tipo:** Configuración / Distribución / Documentación

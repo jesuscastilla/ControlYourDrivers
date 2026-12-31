@@ -15,7 +15,11 @@ public sealed class SettingsAndHistoryStore
     public string SettingsPath { get; }
     public string HistoryPath { get; }
     public string IgnoredPath { get; }
+    public string CustomCommandsPath { get; }
     public string BackupsDirectory { get; }
+    public string TechnicianBackupsDirectory { get; }
+    public string QuarantineDirectory { get; }
+    public string TechnicianReportsDirectory { get; }
     public string TempDownloadsDirectory { get; }
     public string OfflineCacheDirectory { get; }
     public string EnginesDirectory { get; }
@@ -29,13 +33,20 @@ public sealed class SettingsAndHistoryStore
         SettingsPath = Path.Combine(BaseDirectory, "settings.json");
         HistoryPath = Path.Combine(BaseDirectory, "history.json");
         IgnoredPath = Path.Combine(BaseDirectory, "ignored.json");
+        CustomCommandsPath = Path.Combine(BaseDirectory, "custom-commands.json");
         BackupsDirectory = Path.Combine(BaseDirectory, "Backups");
+        TechnicianBackupsDirectory = Path.Combine(BaseDirectory, "TechnicianBackups");
+        QuarantineDirectory = Path.Combine(BaseDirectory, "Quarantine");
+        TechnicianReportsDirectory = Path.Combine(BaseDirectory, "TechnicianReports");
         TempDownloadsDirectory = Path.Combine(BaseDirectory, "TempDownloads");
         OfflineCacheDirectory = Path.Combine(BaseDirectory, "OfflineCache");
         EnginesDirectory = Path.Combine(BaseDirectory, "Engines");
 
         Directory.CreateDirectory(BaseDirectory);
         Directory.CreateDirectory(BackupsDirectory);
+        Directory.CreateDirectory(TechnicianBackupsDirectory);
+        Directory.CreateDirectory(QuarantineDirectory);
+        Directory.CreateDirectory(TechnicianReportsDirectory);
         Directory.CreateDirectory(TempDownloadsDirectory);
         Directory.CreateDirectory(OfflineCacheDirectory);
         Directory.CreateDirectory(EnginesDirectory);
@@ -49,6 +60,9 @@ public sealed class SettingsAndHistoryStore
 
     public List<IgnoredDriverRule> LoadIgnoredRules() => LoadOrDefault(IgnoredPath, () => new List<IgnoredDriverRule>());
     public void SaveIgnoredRules(IReadOnlyList<IgnoredDriverRule> rules) => Save(IgnoredPath, rules);
+
+    public List<CustomTechCommand> LoadCustomCommands() => LoadOrDefault(CustomCommandsPath, () => new List<CustomTechCommand>());
+    public void SaveCustomCommands(IReadOnlyList<CustomTechCommand> commands) => Save(CustomCommandsPath, commands);
 
     public long CalculateCacheSizeBytes()
     {

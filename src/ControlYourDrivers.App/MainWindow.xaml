@@ -170,6 +170,12 @@
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
 
+                <NavigationViewItem x:Name="NavSwissKnife" Tag="swissknife">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE90F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
                 <NavigationViewItem x:Name="NavBackup" Tag="backup">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE74E;" />

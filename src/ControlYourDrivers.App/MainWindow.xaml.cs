@@ -49,6 +49,7 @@ public sealed partial class MainWindow : Window
         NavDashboard.Content = loc["Nav_Dashboard"];
         NavDrivers.Content = loc["Nav_Drivers"];
         NavApps.Content = loc["Nav_Apps"];
+        NavSwissKnife.Content = loc["Nav_SwissKnife"];
         NavBackup.Content = loc["Nav_Backup"];
         NavHistory.Content = loc["Nav_History"];
         NavSettings.Content = loc["Nav_Settings"];
@@ -122,6 +123,7 @@ public sealed partial class MainWindow : Window
         {
             "drivers" => typeof(DriversPage),
             "apps" => typeof(AppsAndUwpPage),
+            "swissknife" => typeof(SwissKnifePage),
             "backup" => typeof(BackupAndCleanPage),
             "history" => typeof(HistoryAndIgnoredPage),
             "settings" => typeof(SettingsPage),

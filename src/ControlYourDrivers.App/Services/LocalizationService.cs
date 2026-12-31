@@ -13,6 +13,7 @@ public sealed class LocalizationService : ObservableObject
         ["Nav_Dashboard"] = "Inicio",
         ["Nav_Drivers"] = "Controladores",
         ["Nav_Apps"] = "Programas y Apps UWP",
+        ["Nav_SwissKnife"] = "Navaja Suiza",
         ["Nav_Backup"] = "Copias y Limpieza",
         ["Nav_History"] = "Historial e Ignorados",
         ["Nav_Settings"] = "Ajustes",
@@ -142,7 +143,26 @@ public sealed class LocalizationService : ObservableObject
         ["Apps_IncludeUnknown"] = "Incluir versiones desconocidas (--include-unknown)",
         ["Apps_SelectRecommended"] = "Seleccionar recomendados",
         ["Apps_ClearSelection"] = "Desmarcar todo",
-        ["Apps_UpdateOne"] = "Actualizar"
+        ["Apps_UpdateOne"] = "Actualizar",
+
+        ["Swiss_Title"] = "Navaja Suiza DiploTech — Mantenimiento y Reparación Todo en 1",
+        ["Swiss_Subtitle"] = "Herramientas técnicas en 1 clic, cuarentena reversible, respaldos de seguridad y tus comandos .bat/.ps1 personalizados para reparar cualquier PC.",
+        ["Swiss_DryRun"] = "Modo Simulación (solo auditar, no modifica nada)",
+        ["Swiss_RunFullPreset"] = "Mantenimiento Integral (1 Clic)",
+        ["Swiss_RunSelected"] = "Ejecutar seleccionadas",
+        ["Swiss_SelectBasicKit"] = "Kit básico",
+        ["Swiss_ClearSel"] = "Desmarcar",
+        ["Swiss_NewCmd"] = "+ Nuevo comando",
+        ["Swiss_ImportScript"] = "Importar .bat / .ps1",
+        ["Swiss_ExportJson"] = "Exportar JSON",
+        ["Swiss_ImportJson"] = "Importar JSON",
+        ["Swiss_OpenBackups"] = "Abrir Backups",
+        ["Swiss_SearchPlaceholder"] = "Buscar herramienta, comando o descripción...",
+        ["Swiss_RunOne"] = "Ejecutar",
+        ["Swiss_ConsoleTitle"] = "Consola en Vivo DiploTech",
+        ["Swiss_CopyLog"] = "Copiar",
+        ["Swiss_SaveReport"] = "Guardar informe (.txt)",
+        ["Swiss_ClearLog"] = "Limpiar"
     };
 
     private static readonly Dictionary<string, string> EnStrings = new(StringComparer.OrdinalIgnoreCase)
@@ -152,6 +172,7 @@ public sealed class LocalizationService : ObservableObject
         ["Nav_Dashboard"] = "Dashboard",
         ["Nav_Drivers"] = "Drivers",
         ["Nav_Apps"] = "Programs & UWP Apps",
+        ["Nav_SwissKnife"] = "Swiss Army Knife",
         ["Nav_Backup"] = "Backup & Clean",
         ["Nav_History"] = "History & Ignored",
         ["Nav_Settings"] = "Settings",
@@ -281,7 +302,26 @@ public sealed class LocalizationService : ObservableObject
         ["Apps_IncludeUnknown"] = "Include unknown versions (--include-unknown)",
         ["Apps_SelectRecommended"] = "Select recommended",
         ["Apps_ClearSelection"] = "Uncheck all",
-        ["Apps_UpdateOne"] = "Update"
+        ["Apps_UpdateOne"] = "Update",
+
+        ["Swiss_Title"] = "DiploTech Swiss Army Knife — All-in-One PC Repair",
+        ["Swiss_Subtitle"] = "1-click technician tools, reversible quarantine, safety backups, and custom .bat/.ps1 scripts to service any Windows PC.",
+        ["Swiss_DryRun"] = "Simulation Mode (audit only, no changes)",
+        ["Swiss_RunFullPreset"] = "Full Maintenance (1-Click)",
+        ["Swiss_RunSelected"] = "Run selected",
+        ["Swiss_SelectBasicKit"] = "Basic kit",
+        ["Swiss_ClearSel"] = "Uncheck",
+        ["Swiss_NewCmd"] = "+ New command",
+        ["Swiss_ImportScript"] = "Import .bat / .ps1",
+        ["Swiss_ExportJson"] = "Export JSON",
+        ["Swiss_ImportJson"] = "Import JSON",
+        ["Swiss_OpenBackups"] = "Open Backups",
+        ["Swiss_SearchPlaceholder"] = "Search tool, command, or description...",
+        ["Swiss_RunOne"] = "Run",
+        ["Swiss_ConsoleTitle"] = "DiploTech Live Console",
+        ["Swiss_CopyLog"] = "Copy",
+        ["Swiss_SaveReport"] = "Save report (.txt)",
+        ["Swiss_ClearLog"] = "Clear"
     };
 
     public event EventHandler? LanguageChanged;

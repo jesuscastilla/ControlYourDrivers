@@ -23,6 +23,7 @@ public sealed partial class AppStateService : ObservableObject
     public DriverInstallerService InstallerService { get; }
     public DriverStoreCleanerService CleanerService { get; }
     public SoftwareUpdateService SoftwareService { get; }
+    public TechnicianSwissKnifeService SwissKnifeService { get; }
     public GitHubReleaseChecker ReleaseChecker { get; }
     public LocalizationService Loc { get; }
     public AccentBackdropService Accent { get; }
@@ -80,6 +81,7 @@ public sealed partial class AppStateService : ObservableObject
         InstallerService = new DriverInstallerService(Store, BackupService, MicrosoftCatalogProvider, SdioProvider, logger: Logger);
         CleanerService = new DriverStoreCleanerService(Enumerator, Logger);
         SoftwareService = new SoftwareUpdateService(Logger);
+        SwissKnifeService = new TechnicianSwissKnifeService(Store, Logger);
         ReleaseChecker = new GitHubReleaseChecker();
     }
 
